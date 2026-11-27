@@ -151,20 +151,23 @@ python3 -I -B -m unittest discover -s plugins/felix-skills/tests -p 'test_mia_de
 
 ## MIA 评测链路审计
 
-`mia-eval` 仅显式调用，输入一个固定 MIA Agent 版本与评测任务 URL，适用于任意 Agent，不限定 Alfred。默认由官方 CLI 获取完整记录、按需导出和读取 Session debug；CSV 是权限、保留期限或平台外标注等缺口的可选补充，不要求用户每次手工下载。
+`mia-eval` 仅显式调用，对照固定 MIA Agent 或 Workflow 设计审计既有评测。默认由官方 CLI 获取完整记录、精确版本与必要运行 snapshot；CSV 仅作缺口补充。只读已有运行，不重新评测、运行模型或修改平台；Workflow 只查询既有 get/debug-result，不 submit/execute。
 
 ```text
-/felix-skills:mia-eval Agent=<Agent设计页URL或motif_id/agent_id/固定版本> 评测=<含task_id的评测任务URL>
-/felix-skills:mia-eval Agent=<固定版本定位> 评测=<任务URL> case=1-10 并发=3 输出=<私有目录>
+/felix-skills:mia-eval Agent=<固定设计页URL或motif_id/agent_id/版本> 评测=<含task_id的任务URL>
+/felix-skills:mia-eval Workflow=<固定motif_id/graph_id/版本> 评测=<任务URL> case=1-10 输出=<私有目录>
+/felix-skills:mia-eval 评测=<任务URL> 关注=<自然语言或维度标准文件>
 ```
 
-每个 case 由独立子代理对照设计基线、可见思考和实际请求回包，分别分析设计遵循、任务完成及执行挣扎。默认并发 3 个，用户指定时按指定并发数执行，明确消耗模型 tokens；只读已有运行，不重新评测或修改平台。环境与身份 Header 遵循目标项目规则，不写死某个 Agent 的 PPE。
+每个 case 使用全新 subagent，一次评全部内置与自定义维度；返修原 worker。效率优先，主 Agent 自主调整并发、不问用户选并发数，在考虑外部占用的宿主实际容量内滚动填槽，容量拒绝有界回退，不绕权限或上限。分析消耗模型 tokens，环境/身份 Header 遵循目标项目规则。
 
-固定模板输出 `site/index.html` 和 `site/cases/<case_key>.html`。汇总含独立 MIA 链接、折叠元信息、分类数量及分项指标；工具遵循率可展开逐工具表，全 case 调用清单完整性表及详情链接保留。问题按严重程度列环节、具体行为和每例经过，不写修改建议或验证办法。设计遵循率按全部 checks、工具遵循率按实际 calls 加权，案例轴另行命名；缺报告保留分母，零分母 N/A，清单不全只声称已知占比。指标与历史兼容以[统计口径](plugins/felix-skills/skills/mia-eval/references/check-statistics.md)为准。默认私有离线交付，不上传真实学习内容、凭据或整段思考。
+默认四项为 identity/design/tool_usage/execution。用户自定义只需“### 维度名称”下一行写标准，支持多个、自然语言和文件；主 Agent 可读取实际完整 motif 设计拟定可执行标准，必要时集中确认，确认前不开跑 case。无额外维度时直接用内置规则，不强行每轮询问。自定义独立统计，不混设计分母或整体分类；数值按用户确认量表保留，不强转通过率或输出权重总分。见[自定义维度](plugins/felix-skills/skills/mia-eval/references/dimensions.md)。
 
-每轮先解析物理路径，将原 CLI 输出放 acquisition 后冻结规则、脚本、模板和补充口径到 `runtime/`。worker 复用完整 history，只补缺项 debug；packet 登记输入根类型、SHA 与规范引用定位，脚本校验可解析引用。调度先核对实际回传 `case_key+ordinal`，初审和返修共用槽位，报告交付不释放容量，实际宿主 completed 才释放。辅助脚本不启动模型、不访问平台或修改宿主配置。已有报告的[纯重渲染与范围修订](plugins/felix-skills/skills/mia-eval/references/revisions.md)分开执行，原证据和判定版本保留，不冒充新模型运行。
+固定模板输出私有离线 `site/index.html` 和逐例详情。汇总含 MIA 链接、折叠元信息、内置分类/指标、自定义维度、逐工具下钻和全部 case 调用完整性；问题写环节、具体行为与每例经过，不写建议。设计遵循率按真实 checks 加权；工具正确率只按 calls outcome 判断入参拒绝，业务语义归 design。初错与实际重试分别保留，服务超时等非入参失败算调用 pass 并另记运行失败，unknown 留分母，清单不全只称已知调用正确率。retry/latency 只记事实，不设恢复/挣扎分类。权威[统计口径](plugins/felix-skills/skills/mia-eval/references/check-statistics.md)与[工具口径](plugins/felix-skills/skills/mia-eval/references/tool-call-scoring.md)集中维护。
 
-入口：[mia-eval](plugins/felix-skills/skills/mia-eval/SKILL.md)；字段覆盖与 URL 限制见[取证规则](plugins/felix-skills/skills/mia-eval/references/acquisition.md)，冻结及调度接口见[目录与分工](plugins/felix-skills/skills/mia-eval/references/dispatch.md)。固定 JSON 与页面约定以本轮冻结[渲染器](plugins/felix-skills/skills/mia-eval/scripts/render_report.py)的校验及 `demo` 生成的合成 JSON 为准。
+每轮冻结统一 audit_spec、用户原文、完整设计来源、规则与模板。v4 manifest/report 显式保存规范/hash；worker 使用同一规范路径/hash、规则文件和模板，仅换 case 材料，不依赖隐式 Skill 继承。Agent packet保留真实消息；Workflow用既有官方JSON与明确轮次Pointer构造原生session/轮次/节点包，不伪造message ID。工具节点映射经固定Graph确认，LLM内部trace不可读或映射缺失不宣称完整库存；case/summary校验规范注册项、必要消息/节点、精确调用集合与证据，summary不只信HTML。缺报告保留案例分母；新统计版本3，历史 v1–3 与统计版本2保持原口径，不改号。
+
+调度按实际 `case_key+ordinal` 绑定，报告交付仍占槽，宿主 completed 才释放；原 worker 分析返修最多一次，启动拒绝不算模型重试。辅助脚本不访问平台或启动模型。已有报告的[重渲染与规范修订](plugins/felix-skills/skills/mia-eval/references/revisions.md)分开处理，原版保留。入口：[mia-eval](plugins/felix-skills/skills/mia-eval/SKILL.md)；取证见[acquisition](plugins/felix-skills/skills/mia-eval/references/acquisition.md)，冻结与统一任务模板见[dispatch](plugins/felix-skills/skills/mia-eval/references/dispatch.md)。
 
 纯合成模板预览与本地测试，不调用 MIA 或模型：
 

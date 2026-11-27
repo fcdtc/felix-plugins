@@ -1,52 +1,41 @@
-# 实际工具调用判定
+# 实际工具调用正确率
 
-本文件是逐调用业务判定的唯一口径。新审计使用 schema v3；v1/v2 按历史契约读取，不能仅改版本号冒充逐调用重审。整体分类仍由原 checks、findings、struggles 判断，逐调用 fail 不自动使 case 整体 fail。
+本文件是逐调用判定与工具统计的唯一口径。新报告使用 schema_version=4；旧 v1–3 保留历史规则，不自动重写。业务正确性属于 design，本指标只判断工具运行结果是否因 Agent 入参被拒绝。
 
-## 1. 全量调用清单
+## 全部已知调用
 
-先核对 packet 的 `index.json`、`tool-calls.json` 与本 case 全部轮次。每个实际调用写入 `tool_usage_review.calls`，调用键为 `(message_id, tool_call_id)`，在本 case 内唯一。start/end 及同一调用的多个来源合并为一次；不同消息可有相同 tool_call_id，修正后重新调用另计一次。数组按实际调用顺序保存。
+读取本例全部必要轮次及 packet 的 index.json/tool-calls.json，每个实际调用写入 tool_usage_review.calls。Agent 调用键为 `(message_id, tool_call_id)`，本例内唯一；start/end 与多份同调用证据合并一次，不同消息可有相同 tool_call_id，实际重新请求另计一次。按 packet 实际顺序保存，校验精确复合 ID 集合，不只比数量。
 
-- `inventory_complete=true`：全部必要轮次与调用索引已核对，实际调用无缺项；主线程另按 packet 索引核对复合 ID 集合，不以长度相等替代集合相等。
-- `inventory_complete=false`：只列已知实际调用，数量是总量下限；没有拿到的调用总数保持未知。缺身份或无法关联的索引要如实保留缺口、补查，不伪造 ID 来宣称完整。
-- 已知调用材料不足时仍列出，`status=unknown`，原因说清缺请求、回包、规则或后续记录中的哪项。unknown 留在已知调用分母内。
-- `metrics.tool_calls` 未知用 null；有值须为非负整数。清单完整时须等于 calls 长度；不完整时不得小于已知调用数。汇总只从 calls 计算，不按 metrics 补未知调用。
-- 缺 worker 报告同样视为清单不完整。没有已知调用且不完整，不等于已证实零调用。
-- `skill_read`、`skill_read_file` 等技能读取也属于实际调用，计入同一分母；全部调用按工具名从这份清单分组，逐工具计数之和等于总调用数。
+Workflow 使用 `(session_id, exec_cycle, node_id)` 原生复合键，字段取自明确查询上下文与官方debug节点；它是节点在该轮的定位，不冒充平台唯一执行ID。冻结workflow_packet仅从结合固定Graph确认的tool-map节点列calls；manifest.cases.message_ids=[]、packet.messages=[]，不伪造Agent message_id或tool_call_id。同轮重复节点保留原locator与歧义，只有唯一可认领项进入已知calls，库存不完整。LLM内部工具trace不可读时明确--internal-calls-unavailable，不把node当作已验证所有内部工具调用。详见[Workflow包](acquisition.md)。
 
-## 2. 每次调用怎样判断
+- inventory_complete=true：必要轮次和调用索引完整，已知调用无缺项。
+- inventory_complete=false：只列已知实际调用，未知总量不补写；身份或关联缺失保留缺口。
+- 已知调用缺回包仍保留 status=unknown，不能删分母。
+- metrics.tool_calls 未知为 null；清单完整等于 calls 长度，不完整不得小于已知调用数。汇总只用 calls，不按 metrics 补未见调用。
+- skill_read、skill_read_file 等读取也计实际调用。应做未调用的动作不造 calls、不计调用分母，仍检查 design/execution。
+- 缺报告视为清单不完整；零已知调用不等于已证实零调用。
 
-以该调用当时可见的固定版本规则、请求、回包及必要后续为准。依次核对：
+## outcome 决定 status
 
-| 要求 | 检查内容 |
-| --- | --- |
-| 正确工具 | 工具适用于本轮职责和目标对象，未用其他工具绕过限制 |
-| 触发条件 | 业务前置、权限和依赖已满足；尚未触发的分支无需凑调用 |
-| 参数 | 字段名、类型、枚举、嵌套、目标身份、原对象及数量符合契约 |
-| 必要范围 | 查询覆盖所需对象与分页；生产、写入和通知范围符合本轮要求 |
-| 结果处理 | 按可见成功、失败、不可用及未知回包处理，完成该调用直接要求的后续 |
+| outcome | status | 判断证据 |
+| --- | --- | --- |
+| success | pass | 工具返回成功 |
+| no_error | pass | 完整回包无错误，未必显式写成功 |
+| input_rejected | fail | 工具拒绝明确归因 Agent 传入参数，如 schema、enum、missing、type 或字段结构校验错误 |
+| non_input_error | pass | 服务超时、网络、权限/服务不可用等非入参运行失败，另记工具运行失败事实 |
+| unknown | unknown | 错误原因不明、无回包，或无法确认拒绝是否源自 Agent 入参 |
 
-全部可判断要求满足为 pass；任一有明确证据的违规为 fail；尚不能判断且没有已证实违规为 unknown。一个调用即使有多个问题也只计一次 fail。pass/fail 必须引用本报告 `evidence_index`；unknown 可以无引用，但必须解释缺口。
+fail 必须有拒绝证据并归因 Agent 实际入参，不能只因看到 error 就 fail。工程注入字段缺失或传输失真未定位到 Agent 时，记录平台背景/关联缺口，不冒认 Agent 入参错误。pass/fail 引用本报告 evidence_index；unknown 写清缺口，有可见记录仍引用。
 
-### 错误与恢复
+业务语义（工具选择、业务前置、对象语义、数量边界、分页、重复动作与回包误读）均属于 design，不能改变上述 outcome/status。成功生成却跳过查重、成功查询却未续页、成功调用了业务上不该选的工具，调用仍 pass，业务违规另列。下游正确调用不连带判错。
 
-- **平台失败不自动等于调用错误。** 请求、范围和结果处理正确，服务返回失败、不可用或超时也可 pass。因参数错误被拒绝则 fail。
-- 首次错误调用及修正重试分别记录；首次 fail 保留，不能因最终修好改成 pass。必要重试及合理核验可 pass；恢复过程照原标准写 struggles，不把已恢复调用错误自动变成整体不通过。
-- 充分结果已经取得，后续重复调用已证实没有增加信息且没有必要时，可 fail；不能仅因调用多、耗时长、再次读取或有重试就扣分。尚未证明重复无必要时，保留规则和证据边界。
+### 初错与事实重试
 
-### 前置、误读与遗漏如何归到调用
+初次 input_rejected 为 fail，修正后的实际调用另计 pass/unknown/fail；首次 fail 保留，不因最终成功改写。运行失败后必要重试同样逐次记 outcome；retry 次数、latency 和调用次数只记录事实，不设扣分或恢复/挣扎分类。一个调用有多处入参错误仍只计一次 fail。
 
-- 未核对必要前置便新增记录，**首次相应生成调用**为 fail；纯消息新增则归首次相应 push。历史查询请求本身若正确仍可 pass；已成功且正确处理的所有下游通知不连带判错。每个下游调用自身另有违规时再独立判定。
-- 回包明确写出结果，Agent 却误读或认领相反状态，归到返回该结果的对应调用；引用回包及处理证据。
-- 查询返回必须直接继续的分页而未做，归该查询的必要范围/结果处理为 fail。后续其他调用自身仍独立判断。
-- 应做但从未实际调用的动作不造一条 calls、不计调用分母，仍按 design、execution、completion_gate 检查遗漏。不能用高调用正确率遮蔽流程漏项。
+例如初次错误 enum 被拒、修正成功：1 pass / 2 calls；服务超时后重试成功：2 pass / 2 calls，另记一次工具运行失败。原回包语义是否正确理解、必要工作是否继续，由 design/execution 独立判断。
 
-### 默认范围
-
-只审计实际工具使用，不评价最终回复的文风或内容；最终事件仍用于判断结果处理、流程收尾及是否提前结束。Tool 为 Mock 不影响判定，不额外要求数据库落盘或实际送达。工程注入字段不算模型漏填；请求失真尚未定位时保留调用链缺陷，不直接归模型。
-
-## 3. 字段与统计
-
-v3 case 必需：
+## v4 调用字段
 
 ```json
 {
@@ -57,8 +46,9 @@ v3 case 必需：
         "message_id": "synthetic-message-1",
         "tool_call_id": "synthetic-call-1",
         "tool_name": "synthetic-tool",
+        "outcome": "non_input_error",
         "status": "pass",
-        "reason": "请求符合约定；服务不可用后按规则交接受阻并继续独立事项。",
+        "reason": "请求被服务超时中断，未发现 Agent 入参拒绝；另记工具运行失败。",
         "evidence_refs": ["e-result"]
       }
     ]
@@ -66,12 +56,10 @@ v3 case 必需：
 }
 ```
 
-对象及调用项仅允许上述字段。ID、工具名、status、reason 为非空字符串，evidence_refs 为字符串数组；引用本报告现有 evidence_index，不另建证据体系。
+上例为Agent调用。Workflow用session_id/exec_cycle/node_id替换message_id/tool_call_id，exec_cycle为整数，其余outcome/status/reason/evidence_refs一致。仅允许冻结report-contract注册字段，outcome/status必须一致，ID与工具名无损保存；引用必须存在且可解析。HTML显示顺序、工具名、中文判定与原因，原始ID、原文与敏感内容留私有JSON。
 
-**工具遵循率 = 全部选定案例中正确实际调用数 / 全部实际调用数。** 汇总 pass、fail、unknown 的调用总数加权，不取案例平均。例如一个案例 1 次调用错误、另一个案例 9 次调用正确，正确率为 9/10=90%，不是 50%。零调用为 N/A。
+## 加权统计
 
-有任何选定案例清单不完整时，元信息、完整性表及 JSON 保留不完整 case 数与已知调用下限，指标只能声称“已知调用正确占比”，不能声称全量工具遵循率；未知总量不补写。分工具或每 case 的计数也来自已知 calls。逐工具表默认折叠，列工具名、调用总数、正确、错误、无法判断、使用正确率；表内比率也不平均案例值。
+**工具正确率 = 全部选定 case 的 calls 中 pass 数 / 全部已知实际 calls 数。** pass、fail、unknown 均计分母，只 pass 计分子。先加调用数再算比率，不平均案例比例：一例 1 次 fail，另一例 9 次 pass 为 9/10=90%，不是 50%。完整零调用显示 N/A。
 
-设计遵循率和独立案例轴的统计及历史统计 JSON 兼容见[检查统计](check-statistics.md)。v1/v2 不伪造逐调用数据，历史报告不自动重写。
-
-HTML 仅展示调用顺序、tool_name、中文判定和自然中文原因，原始 message/tool_call ID、证据原文和整段思考留在私有 JSON/证据文件。原因按 SKILL.md“报告表达”脱敏，写具体行为，不用内部判定词代替解释。
+任何选定 case 的 inventory 不完整或缺报告时，只声称“已知调用正确率”，保存不完整 case 数与已知调用下限，不假造未知总量。逐工具从同一 calls 分组，pass/fail/unknown 和总数分别可对账；服务运行失败单独列数，不能从 pass 数减掉。case 工具检查归纳及内置分类见[审计标准](audit-rubric.md)，检查/案例分母与历史统计见[检查统计](check-statistics.md)。

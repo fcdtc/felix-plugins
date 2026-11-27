@@ -19,12 +19,17 @@ def positive(value, name):
     require(type(value) is int and value > 0, name + " 必须为正整数")
 
 
-def new_queue(case_keys, requested, capacity=None, ordinals=None):
-    positive(requested, "requested")
-    if capacity is not None:
-        positive(capacity, "capacity")
+def host_capacity(value):
+    require(type(value) is int and value >= 0, "capacity 必须为非负整数")
+
+
+def new_queue(case_keys, requested=None, capacity=None, ordinals=None):
     require(isinstance(case_keys, list) and all(isinstance(k, str) and k for k in case_keys), "case_keys 必须是字符串数组")
     require(len(case_keys) == len(set(case_keys)), "case_key 重复")
+    requested = max(1, len(case_keys)) if requested is None else requested
+    positive(requested, "requested")
+    if capacity is not None:
+        host_capacity(capacity)
     ordinals = list(range(1, len(case_keys) + 1)) if ordinals is None else ordinals
     require(isinstance(ordinals, list) and len(ordinals) == len(case_keys), "ordinal 必须与冻结 case 清单一一对应")
     for ordinal in ordinals:
@@ -39,7 +44,7 @@ def validate(queue):
     require(set(queue) == {"requested", "capacity", "cases"}, "调度账字段不匹配")
     positive(queue["requested"], "requested")
     if queue["capacity"] is not None:
-        positive(queue["capacity"], "capacity")
+        host_capacity(queue["capacity"])
     require(isinstance(queue["cases"], dict), "cases 必须是对象")
     workers, ordinals = [], []
     for key, row in queue["cases"].items():
@@ -49,7 +54,15 @@ def validate(queue):
             positive(row["ordinal"], "ordinal")
             ordinals.append(row["ordinal"])
         require(row["state"] in {"pending", "reserved", "running", "report-ready", "repair-pending", "repair-reserved", "repairing", "done", "insufficient"}, "调度状态不合法")
-        require(type(row["attempt"]) is int and row["attempt"] >= 0, "attempt 不合法")
+        require(type(row["attempt"]) is int and row["attempt"] in {0, 1, 2}, "attempt 必须为 0、1 或 2")
+        if row["state"] in {"pending", "reserved"}:
+            require(row["attempt"] == 0 and row["worker_id"] is None, "未启动 case 不能绑定 worker 或分析次数")
+        elif row["state"] in {"repair-pending", "repair-reserved"}:
+            require(row["attempt"] == 1, "分析返修最多一次")
+        elif row["state"] == "repairing":
+            require(row["attempt"] == 2, "返修活动必须为第二次分析")
+        elif row["state"] in {"running", "report-ready", "done"}:
+            require(row["attempt"] > 0, "已启动 case 缺分析次数")
         worker = row["worker_id"]
         require(worker is None or (isinstance(worker, str) and bool(worker)), "worker_id 不合法")
         if row["state"] in {"running", "report-ready", "repair-pending", "repair-reserved", "repairing", "done"}:
@@ -71,11 +84,15 @@ def status(queue):
             "pending": pending, "finished": [key for key, row in queue["cases"].items() if row["state"] in {"done", "insufficient"}]}
 
 
-def apply(queue, event, case_key=None, worker_id=None, capacity=None, ordinal=None):
+def apply(queue, event, case_key=None, worker_id=None, capacity=None, ordinal=None, requested=None):
     validate(queue)
     if event == "capacity":
-        positive(capacity, "capacity")
+        host_capacity(capacity)
         queue["capacity"] = capacity
+        return status(queue)
+    if event == "tune":
+        positive(requested, "requested")
+        queue["requested"] = requested
         return status(queue)
     if event == "status":
         return status(queue)
@@ -107,6 +124,7 @@ def apply(queue, event, case_key=None, worker_id=None, capacity=None, ordinal=No
         row["state"] = "done"
     elif event == "repair-needed":
         require(row["state"] == "done", "返修只能来自已完成报告")
+        require(row["attempt"] < 2, "分析返修最多一次，仍失败应保留证据不足占位")
         row["state"] = "repair-pending"
     elif event == "reserve-repair":
         require(row["state"] == "repair-pending", "没有待返修任务")
@@ -120,6 +138,7 @@ def apply(queue, event, case_key=None, worker_id=None, capacity=None, ordinal=No
     elif event == "resume":
         require(row["state"] == "repair-reserved", "返修前必须 reserve-repair 预占槽位")
         require(worker_id == row["worker_id"], "返修必须复用原 worker")
+        require(row["attempt"] < 2, "分析返修最多一次")
         row["state"] = "repairing"
         row["attempt"] += 1
     elif event == "insufficient":
@@ -142,11 +161,13 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="event", required=True)
     init = sub.add_parser("init")
     init.add_argument("--manifest", required=True)
-    init.add_argument("--requested", required=True, type=int)
+    init.add_argument("--requested", type=int)
     init.add_argument("--capacity", type=int)
     sub.add_parser("status")
     capacity = sub.add_parser("capacity")
     capacity.add_argument("--capacity", required=True, type=int)
+    tune = sub.add_parser("tune")
+    tune.add_argument("--requested", required=True, type=int)
     for name in ("reserve", "started", "start-rejected", "report-ready", "finished", "repair-needed", "reserve-repair", "resume-rejected", "resume", "insufficient"):
         command = sub.add_parser(name)
         command.add_argument("--case-key", required=True)
@@ -166,7 +187,8 @@ def main(argv=None):
         else:
             queue = json.loads(path.read_text(encoding="utf-8"))
             result = apply(queue, args.event, getattr(args, "case_key", None), getattr(args, "worker_id", None),
-                           getattr(args, "capacity", None), getattr(args, "ordinal", None))
+                           getattr(args, "capacity", None), getattr(args, "ordinal", None),
+                           getattr(args, "requested", None))
         if args.event != "status":
             path.parent.mkdir(parents=True, exist_ok=True)
             with path.open("x" if args.event == "init" else "w", encoding="utf-8") as stream:

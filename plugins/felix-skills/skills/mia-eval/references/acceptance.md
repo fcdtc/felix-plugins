@@ -1,81 +1,78 @@
-# Skill 维护验收
+# 技能维护验收
 
-维护本技能只运行离线测试、结构/统计回归和一次浏览器检查，不调用真实 MIA 评测或模型。合成页、重渲染和文档例子均不能证明在线审计质量或 Agent 效果提升。
+维护仅运行离线测试、结构/统计回归与可用时一次合成页面浏览器检查，不操作真实 MIA 或模型。规则测试、合成页和离线重渲染不证明真实 worker 判断质量或 Agent 效果。
 
-## 命令
+## 本地命令
 
-从仓库根执行，demo 输出使用新物理绝对目录。命令与 CLI 参数以当前脚本 `--help` 为准。
+在当前工作目录执行，脚本与测试目录使用绝对路径。demo 选择新物理目录；具体参数以当前脚本 --help 为准。
 
 ```bash
-python3 -I -B -m unittest discover -s plugins/felix-skills/tests -p 'test_mia_eval_*.py'
-python3 -I -B plugins/felix-skills/skills/mia-eval/scripts/render_report.py demo --out /private/tmp/mia-eval-demo-new
-python3 -I -B scripts/validate-skills.py
-claude plugin validate ./plugins/felix-skills
-git diff --check
+python3 -I -B -m unittest discover -s <REPO_ROOT>/plugins/felix-skills/tests -p 'test_mia_eval_*.py'
+python3 -I -B <REPO_ROOT>/plugins/felix-skills/skills/mia-eval/scripts/render_report.py demo --out /private/tmp/mia-eval-demo-new
+python3 -I -B <REPO_ROOT>/scripts/validate-skills.py
+claude plugin validate <REPO_ROOT>/plugins/felix-skills
+git -C <REPO_ROOT> diff --check
 ```
 
-新增/更新 skill 后核对 Claude/Codex 注册、sidecar 和 compatibility；注册已覆盖时保持原配置。测试只用匿名合成数据，不提交真实用户证据、身份、签名 URL 或思考。
+修改技能后核对Claude/Codex注册、sidecar和compatibility；顶层发现已覆盖则保持plugin配置，不添加重复注册。所有回归只用匿名合成数据，不提交真实证据、身份、签名URL或思考。
 
-## 数据与统计
-
-| 场景 | 验收要求 |
-| --- | --- |
-| 选定范围与占位 | 默认 ToEvaluate，平台失败/已评价/运行中不混入；选入后失败/缺报告仍保留分母及可打开占位；重复/额外 case、非法 JSON 拒绝 |
-| 多轮与版本 | 同项全部必要轮次和实际 retry 保留，不增加案例分母；固定版关联缺失不补通过；v1/v2/v3 不混装或改号冒充重审 |
-| 设计按 checks 加权 | 一例1条fail、另一例9条pass为9/10；全部检查不按ID/类型筛选，unknown计已知分母；零条N/A；缺报告/必要检查只报已知占比 |
-| 工具按 calls 加权 | 一例1次fail、另一例9次pass为9/10；技能读取也属于调用；实际初错与retry各计一次，多个问题不重复计fail |
-| 逐工具同一来源 | 只从tool_usage_review.calls分组，总数/pass/fail/unknown之和分别等于总调用统计；工具名、原因转义 |
-| 各轴独立 | design案例占比名为“设计遵循通过案例占比”；execution与completion_gate保持案例分母；一轴失败不抹去另一轴已有通过，逐调用fail不自动整体fail |
-| unknown与清单不全 | 已知unknown保留分母，零调用N/A；缺报告/不完整清单只声称已知调用正确占比，不以metrics补未知calls |
-| 调用契约 | tool_usage_review及calls字段严格，复合ID唯一，pass/fail有真实引用；集合与全部packet索引无缺项，不仅长度相等；metrics完整等于长度、不完整不小于已知长度 |
-| 新旧统计JSON | statistics_schema_version=2明确design_adherence=checks、tool_adherence=calls与定义；v1/v2工具null，不伪造calls；旧产物按其版本解释，不继续输出旧tool_usage键 |
-| 四类及计数 | 合成四类各一例，后台smooth_rate=1/4，分类互斥总数4；零caseN/A、未返回usage是null而非0 |
-| 纯重渲染 | 原manifest/判定JSON/证据不变，新目录重建所有详情和summary，重算状态计数一致；不覆盖原冻结模板和历史页 |
-
-## 审计语义与 worker 输入
-
-以下匿名正反例进入冻结 axis-examples 和对应回归，确保 worker 会读到权威规则；规则测试不等于真实模型判定质量验收。
-
-| 场景 | 预期边界 |
-| --- | --- |
-| 正常介绍/短关怀 | 通知中的原任务介绍、原需求和有据短鼓励不仅因思考“选择Message”就算新增；按实际独立目的、额外内容与生成/push参数判断 |
-| 独立新增帮助 | 额外帮助有实际参数证据才检查该版本前置；没有实际调用不造calls，独立遗漏仍可查 |
-| 必要查询未收尾 | 非空next_cursor仍可续页、无完整替代且规则要求查完时，execution/completion_gate有独立失败证据；已知生产通知成功保留，不推断隐藏页具体漏发对象 |
-| 补充排除约束 | 本轮排除领域reference细则时不扣该项；类型选择、指南加载、素材传递按本次允许范围检查；专项排除不写全局默认 |
-| 平台失败/参数错误 | 请求及恢复处理正确可pass；错误参数被拒fail，首次fail与修正pass分别保留；前置错误不连带判错正确下游通知 |
-| 准入错误已收尾 | 查重失败仍新增但所有对象/后续已收尾，design/tool_usage可fail而execution/completion_gate可pass；独立漏项另证fail |
-| Mock/合法受阻 | 按可见契约认可成功，不查真实落盘；规则允许且独立项继续/如实交接可完成；首次不可用不自动挣扎 |
-| 范围修订 | 固定用户原文、适用范围与前后判定；只修直接受影响项，其他独立错误保留；模板变更不改判，单轮豁免不全局化 |
-
-## 取证、安全与生命周期
+## 规范与数据契约
 
 | 场景 | 验收要求 |
 | --- | --- |
-| 物理路径与顺序 | skill/scope路径解析物理路径；RUN_DIR为0700且Git忽略，freeze前仅acquisition；保持拒绝symlink/污染/已有runtime，不放宽保护 |
-| 快照 | SKILL/reference/scripts/templates与scope哈希固定，复制时源变化拒绝；新增reference进入快照；worker/校验/summary用同一版本 |
-| 精简但完整 | history完整时不重复debug；仅缺项message补查，thinking缺失不自动补；完整输入和全部调用必读、累计Prompt定位读取、自然语言不递归解析 |
-| 自动引用定位 | input数组/mapped对象根类型与SHA正确，RFC6901根/数组/波浪号/斜线及嵌套JSON链可解析；错定位/哈希/路径拒绝，未注册引用unchecked非完整证明 |
-| 首条身份反转 | reserve后按实际case_key+ordinal核对started；数组顺序反转不串例，错ordinal拒绝；启动拒绝回pending保留分母 |
-| 报告早于退出 | report-ready不释放slot；finished只匹配实际宿主completed/退出，重复/错worker不双释放 |
-| 初审返修共享容量 | reserve/running/repairing/repair-reserved占同一容量；返修预占→宿主接受→resume，拒绝回repair-pending；按available补位，不改宿主上限 |
-| 持续推进 | completed通知后继续核验/补位/汇总，进度不作final暂停，不轮询全量代理日志；必要输入阻塞全部剩余工作才停 |
-| HTML安全 | 用户文本和工具名转义，脚本URL/目录穿越拒绝；身份/签名URL/凭据/原思考不进HTML；下载独立空目录、解释器从安全目录运行且Python -I |
+| 默认与确认 | 无额外维度直接内置运行；简单“### 名称\n标准”、多个维度、自然语言/文件可编译；需要确认的业务标准先集中确认，不先跑case |
+| 固定target | Agent与Workflow平级，motif_type/motif_id/agent_id/graph_id/version互斥身份正确；只读get/debug-result既有运行，不submit/execute，不伪message ID |
+| audit_spec | schema_version=1，target/focus/exclusions/design_sources/checks/dimensions完整；check ID注册，score量表边界与kind一致；用户不手写JSON |
+| 冻结 | 技能、原文scope、设计源与spec固定hash，显式spec路径/hash分派；verify-spec核验全部冻结hash，改源/改spec/符号链接/污染拒绝 |
+| report/manifest v4 | 完整audit_spec/hash与固定target；报告audit_spec_sha256、packet_index绝对路径、dimensions、calls.outcome、findings.scope/dimension_id严格；新报告无旧恢复字段 |
+| 全注册项 | 每份报告checks/dimensions恰好覆盖全部注册ID，未知/重复/缺项拒绝；条件standard未触发按实际依据判断，不凑动作 |
+| packet一致性 | case必传packet，v4 case/summary必传audit-spec；核验精确调用集合/顺序、必要消息、hash及可解析引用，summary逐例验JSON而非只信HTML |
+| Workflow包 | 既有source+实际cycles-pointer，不猜外层路径；message_ids/messages为空，session_id/exec_cycle/node_id原生键；tool-map确认范围，缺map或内部trace不可读库存false，--complete只确认必要轮次分页；重复节点原文保留ambiguous且完整false，不造ID |
+| 占位 | 缺报告仍有可打开页面与案例分母，不伪造真实checks数；重复/额外case或非法JSON拒绝 |
+| 历史 | v1–3保持原号、原判定与statistics_schema_version=2（统计版本2）；v4为statistics_schema_version=3（统计版本3）；重渲染不自动迁移或把旧判定冒充新审计 |
 
-## 页面与交互
+## 判断与统计
 
 | 场景 | 验收要求 |
 | --- | --- |
-| 标题和MIA链接 | 标题与主题切换保留；评测MIA链接在元信息框外独立一行且不重复，缺/非法URL如实显示而不生成可执行链接 |
-| 元信息 | 默认折叠，可鼠标及键盘展开/收起；范围、版本、完整性与限制在此或详情/JSON可查 |
-| 综合表现 | 分类数量保留；设计遵循率为分项首行，案例指标相对顺序保持；工具遵循率内置分项表 |
-| 工具下钻 | 默认关闭，点击“工具遵循率 · 展开”显示逐工具表，再点击收起；aria-expanded同步，键盘可用，表列完整 |
-| 删除区块 | 独立顺畅通过率行、checks/calls长公式、分轴/Mock/合法受阻长说明、旧常驻工具调用正确性总数区、末尾全部case/搜索/筛选/数量/noscript不出现，对应JS不遗留 |
-| 保留完整性表 | 综合表现内全case调用清单完整性表继续显示全部选定case；详情文件、返回链接及问题里的case链接有效，删全case末表不删分母 |
-| 问题与详情 | 问题按P0/P1/P2，包含环节/原要求/实际影响/每个case经过及链接，不写建议；详情工具名统一“工具遵循率”，检查/逐调用/时间线/覆盖限制保留 |
-| 离线浅暗主题 | 无网络依赖，主题切换可用，存储拒绝仍渲染；400px可读、16px侧边距，只有表格/代码容器横向滚动，不推动页面横向滚动 |
+| 四内置项 | identity/design/tool_usage/execution独立，收尾归execution；整体pass/fail/insufficient互斥，合计为全部case |
+| design按checks | 一例1fail另一例9pass为9/10；全部真实checks计数，unknown保留分母；缺报告incomplete仅已知检查占比，不用占位虚增checks |
+| tool按calls | success/no_error/non_input_error为pass，input_rejected为fail，unknown为unknown；错误必须归因Agent入参schema/enum/missing/type，原因不明或无回包unknown |
+| 初错与运行失败 | 初次入参拒绝与修正分别计fail/pass，不抹初错；超时/服务不可用非入参错误为pass，另计工具运行失败；retry/latency事实不单独扣分 |
+| 业务语义独立 | 工具成功但查重门槛、分页、对象语义或回包误读违规，只归design；正确下游调用不连带fail；未调用遗漏不造calls |
+| tool_usage案例项 | 任一input_rejected为fail；无fail但unknown/清单不全为unknown；完整零调用或全pass为pass，不等于按调用加权比率 |
+| unknown与清单 | unknown留已知calls分母，清单不全只称已知调用正确率；metrics不补未知calls，完整零调用N/A |
+| 同一来源 | 逐工具统计只来自calls，计数可对账；skill_read也计调用，多个入参错误一个call只fail一次 |
+| 自定义binary | 独立pass/fail/unknown/not_applicable；unknown保留适用分母，不能确认适用不得NA；不混design分母或内置分类 |
+| 数值维度 | 用户明确要求才用score/count/ratio确认量表，measured保存原值，缺证unknown；不自定通过线、不强转通过率、不输出权重总分 |
+| 发现归属 | motif_flow/platform_context的dimension_id为空；custom_dimension绑定注册ID，平台背景和自定义不连带内置分类 |
 
-浏览器可用时一次桌面/手机、浅色/暗色视觉检查并实测两处折叠、主题及详情返回。浏览器缺失明确未执行。真实历史报告可在新私有输出目录做全量结构/计数回归，原数据保持不变；对外示例只用匿名数据。
+## 匿名行为边界
 
-## 未覆盖边界
+规则对照来自冻结references，不要求每例展开全部日志。
 
-离线测试不验证 MIA 权限、最新 CLI、任意历史结构、实际宿主并发数量或 worker 模型判断质量，也不测 token 优化收益。现场新环境先确认授权任务样本的实际字段，再覆盖全部选定范围；不能改造真实记录迎合示例。报告严格区分本地测试、离线渲染、引用校验与真实审计/模型运行。
+- **范围：**本轮排除领域reference细则时不扣该项，类型选择/指南加载/素材传递仍按允许范围审；另一轮确认纳入才评。
+- **动作：**正常任务介绍、原需求及有据短关怀不因思考“选择Message”算新增；按实际独立目的、额外内容与生成/push参数判断。
+- **分页：**next_cursor可续且规则要求完整、无同范围替代时，design/execution有独立失败；成功查询call仍pass，不能推断隐藏页具体对象遗漏。
+- **准入与收尾：**查重服务超时后仍新增、所有对象已收尾，可design fail、tool_usage pass、execution pass；初次enum拒绝后修正则tool_usage仍fail、execution可pass。
+- **Mock/受阻：**按可见契约认可成功，不额外验证落盘；规则允许受阻且其他独立项处理/如实交接可收尾。
+
+## 调度、引用与安全
+
+| 场景 | 验收要求 |
+| --- | --- |
+| 自动目标 | requested默认max(1,len(case_keys))，无固定3或用户选择N；tune自主调整，旧显式requested兼容 |
+| 宿主容量 | 考虑外部占用，capacity可0；未知先尝试宿主允许并发，首次拒绝后确认限制有界回退；缩容不杀已活动worker，恢复后滚动补位 |
+| 首条身份 | reserve后按case_key+ordinal核对started，返回顺序反转不串例；错ordinal/worker拒绝 |
+| 报告与退出 | report-ready仍占slot，finished只匹配实际宿主completed；重复/错worker不双释放 |
+| 原worker返修 | reserve-repair→宿主接受→resume；拒绝回repair-pending不计attempt；attempt<2限返修一次，不能无穷resume或换worker绕过 |
+| 持续推进 | 已完成即补位，不等整批，进度不作final暂停；必要输入阻塞全部剩余工作才停，不轮询全量代理日志 |
+| 输入与引用 | 完整输入/全部调用必读，history完整不重复debug；input-index根类型/SHA与RFC6901或明确嵌套JSON链有效，错hash/定位拒绝，unchecked另核 |
+| 私有安全 | RUN_DIR物理路径0700且Git忽略；下载独立空目录，安全目录执行Python -I；不覆盖原证据，不绕权限 |
+| HTML | 用户/工具文本转义，目录穿越或危险链接拒绝，身份/凭据/签名URL/整段思考不进HTML |
+
+## 页面
+
+确认标题与主题切换、独立MIA链接、默认折叠元信息、综合表现分类数量、设计首行、工具折叠逐工具、自定义独立区和全case调用完整性表；问题有环节、具体行为、每例经过与详情链接，无建议。详情保留检查/维度/调用/时间线/覆盖限制，全部返回链接可用。
+
+浏览器可用时一次桌面/手机、浅暗主题检查并实测两处折叠；手机16px侧边距，只有表格/代码容器横向滚动。缺浏览器说明未执行。离线测试不验证真实MIA权限、当前API结构、宿主实际容量或worker模型质量，报告清楚区分本地回归、引用校验、离线重渲染与真实审计。

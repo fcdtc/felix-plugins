@@ -249,56 +249,81 @@ class PrepareTests(unittest.TestCase):
         self.assertEqual((runtime / "scope/scope-0001.md").read_bytes(), scope1.read_bytes())
         self.assertEqual((runtime / "scope/scope-0002.md").read_bytes(), scope2.read_bytes())
         report = self.load(runtime, "worker-report-example.json")
-        self.assertEqual(report["schema_version"], 3)
+        self.assertEqual(report["schema_version"], 4)
         self.assertEqual(report["verdict"]["execution"], "pass")
         contract = self.load(runtime, "report-contract.json")
         self.assertEqual(set(contract["object_fields"]["case"]), set(report))
         self.assertIn("scope", contract["object_fields"]["case.findings[]"])
-        self.assertEqual(contract["schema_version"], 3)
+        self.assertEqual(contract["schema_version"], 4)
         self.assertEqual(contract["enums"]["check.status"], ["pass", "fail", "unknown"])
-        self.assertEqual(contract["enums"]["finding.scope"], ["agent_flow", "platform_context"])
+        self.assertEqual(contract["enums"]["finding.scope"], ["motif_flow", "platform_context", "custom_dimension"])
         self.assertEqual(contract["enums"]["tool_usage_review.call.status"], ["pass", "fail", "unknown"])
         self.assertEqual(set(contract["object_fields"]["case.tool_usage_review"]), {"inventory_complete", "calls"})
-        self.assertEqual(set(contract["object_fields"]["case.tool_usage_review.calls[]"]), {"message_id", "tool_call_id", "tool_name", "status", "reason", "evidence_refs"})
+        self.assertEqual(set(contract["object_fields"]["case.tool_usage_review.calls[]"]), {"message_id", "tool_call_id", "tool_name", "status", "outcome", "reason", "evidence_refs"})
         self.assertTrue(report["tool_usage_review"]["inventory_complete"])
         self.assertEqual(report["metrics"]["tool_calls"], len(report["tool_usage_review"]["calls"]))
         rules = "\n".join(contract["rules"])
-        for rule in ("全部调用索引", "calls 无缺项", "主线程再按复合 ID 核对集合", "初次错误和修正重试分别记一次", "修正不覆盖原 fail", "零调用 N/A", "tool-call-scoring.md", "工具遵循率=", "设计遵循率=", "设计遵循通过案例占比", "audit-brief.json", "历史职责", "focus/exclusions/scope_rules", "实际独立目的", "思考标签不是", "必要分页", "execution 与 completion_gate", "verify-citations", "report-ready 仍占槽"):
+        for rule in ("全部调用索引", "calls 无缺项", "主线程再按复合 ID 核对集合", "初次错误和修正重试分别记一次", "修正不覆盖原 fail", "零调用 N/A", "tool-call-scoring.md", "工具遵循率=", "设计遵循率=", "设计遵循通过案例占比", "audit-brief.json", "历史职责", "focus/exclusions", "实际独立目的", "思考标签不是", "必要分页", "execution 引用未收尾证据", "禁止 completion_gate/smoothness", "verify-spec", "verify-citations", "report-ready 仍占槽"):
             self.assertIn(rule, rules)
         self.assertNotIn("工具正确使用率=", rules)
         scoring = next(e for e in snapshot["files"] if e["path"] == "skill/references/tool-call-scoring.md")
         self.assertEqual(scoring["sha256"], hashlib.sha256((skill / "references/tool-call-scoring.md").read_bytes()).hexdigest())
-        self.assertTrue(all("demo_data(version=3)" in e["derived_from"] for e in snapshot["files"] if e["path"] in ("worker-report-example.json", "report-contract.json")))
+        self.assertTrue(all("demo_data(version=4)" in e["derived_from"] for e in snapshot["files"] if e["path"] in ("worker-report-example.json", "report-contract.json")))
         self.assertIn("tool_usage", contract["required_check_ids"])
-        self.assertIn("completion_gate", contract["required_check_ids"])
+        self.assertNotIn("completion_gate", contract["required_check_ids"])
+        self.assertNotIn("smoothness", contract["required_check_ids"])
         self.assertEqual((runtime / "skill/templates/nested/fixture.bin").read_bytes(), b"\x00anonymous\xff")
         if "axis_examples" in contract:
             axes = self.load(runtime, contract["axis_examples"])
             by_id = {e["id"]: e for e in axes}
             self.assertEqual(len(by_id), len(axes))
-            self.assertTrue({"admission-fails-but-closed", "unfinished-item", "rule-prefetch"}.issubset(by_id))
-            admission, unfinished, prefetch = [by_id[key] for key in ("admission-fails-but-closed", "unfinished-item", "rule-prefetch")]
-            self.assertEqual(admission["verdict"]["execution"], "pass")
-            self.assertEqual(admission["check_statuses"]["tool_usage"], "fail")
-            self.assertEqual(admission["check_statuses"]["completion_gate"], "pass")
-            self.assertEqual(unfinished["check_statuses"]["completion_gate"], "fail")
-            self.assertEqual(prefetch["classification"], "pass")
-            self.assertEqual([c["status"] for c in admission["tool_usage_review"]["calls"]], ["pass", "fail", "pass"])
-            self.assertEqual([c["tool_name"] for c in admission["tool_usage_review"]["calls"]], ["history_query", "generate", "push"])
-            self.assertEqual([c["status"] for c in prefetch["tool_usage_review"]["calls"]], ["pass", "pass", "pass"])
-            self.assertTrue({"normal-task-care", "independent-proactive-item", "unfinished-required-query", "excluded-domain-detail"}.issubset(by_id))
-            self.assertEqual([c["status"] for c in by_id["unfinished-required-query"]["tool_usage_review"]["calls"]], ["fail", "pass", "pass"])
-            self.assertTrue(by_id["excluded-domain-detail"]["audit_exclusions"])
+            self.assertTrue({"input-rejected-then-fixed", "custom-dimension-fails", "semantic-error-tool-success",
+                             "non-input-error", "unfinished-required-query"}.issubset(by_id))
+            self.assertEqual([c["status"] for c in by_id["input-rejected-then-fixed"]["tool_usage_review"]["calls"]], ["fail", "pass"])
+            self.assertEqual(by_id["unfinished-required-query"]["verdict"]["execution"], "fail")
             for example in axes:
-                allowed_extra = {"audit_exclusions"} if example["id"] == "excluded-domain-detail" else set()
-                self.assertEqual(set(example), set(admission) | allowed_extra)
-                self.assertEqual(set(example["verdict"]), set(admission["verdict"]))
-                self.assertEqual(set(example["check_statuses"]), set(admission["check_statuses"]))
+                self.assertEqual(set(example), {"id", "description", "verdict", "check_statuses", "tool_usage_review", "dimensions", "classification"})
+                self.assertEqual(set(example["verdict"]), {"design", "execution"})
+                self.assertNotIn("completion_gate", example["check_statuses"])
+                self.assertNotIn("smoothness", example["check_statuses"])
                 self.assertEqual(set(example["tool_usage_review"]), {"inventory_complete", "calls"})
                 self.assertEqual(type(example["tool_usage_review"]["inventory_complete"]), bool)
+                self.assertIn(example["classification"], ("pass", "fail", "insufficient"))
                 for call in example["tool_usage_review"]["calls"]:
-                    self.assertEqual(set(call), set(admission["tool_usage_review"]["calls"][0]))
+                    self.assertEqual(set(call), {"message_id", "tool_call_id", "tool_name", "status", "outcome", "reason", "evidence_refs"})
                     self.assertIn(call["status"], contract["enums"]["tool_usage_review.call.status"])
+
+    def test_historical_axis_v3_keeps_its_true_regression_contract(self):
+        renderer_path = SKILL_ROOT / "scripts/render_report.py"
+        spec = importlib.util.spec_from_file_location("mia_eval_historical_axes", renderer_path)
+        renderer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(renderer)
+        axes = renderer.axis_examples(version=3)
+        by_id = {e["id"]: e for e in axes}
+        self.assertEqual(len(by_id), len(axes))
+        self.assertTrue({"admission-fails-but-closed", "unfinished-item", "rule-prefetch"}.issubset(by_id))
+        admission, unfinished, prefetch = [by_id[key] for key in ("admission-fails-but-closed", "unfinished-item", "rule-prefetch")]
+        self.assertEqual(admission["verdict"]["execution"], "pass")
+        self.assertEqual(admission["check_statuses"]["tool_usage"], "fail")
+        self.assertEqual(admission["check_statuses"]["completion_gate"], "pass")
+        self.assertEqual(unfinished["check_statuses"]["completion_gate"], "fail")
+        self.assertEqual(prefetch["classification"], "pass")
+        self.assertEqual([c["status"] for c in admission["tool_usage_review"]["calls"]], ["pass", "fail", "pass"])
+        self.assertEqual([c["tool_name"] for c in admission["tool_usage_review"]["calls"]], ["history_query", "generate", "push"])
+        self.assertEqual([c["status"] for c in prefetch["tool_usage_review"]["calls"]], ["pass", "pass", "pass"])
+        self.assertTrue({"normal-task-care", "independent-proactive-item", "unfinished-required-query", "excluded-domain-detail"}.issubset(by_id))
+        self.assertEqual([c["status"] for c in by_id["unfinished-required-query"]["tool_usage_review"]["calls"]], ["fail", "pass", "pass"])
+        self.assertTrue(by_id["excluded-domain-detail"]["audit_exclusions"])
+        for example in axes:
+            allowed_extra = {"audit_exclusions"} if example["id"] == "excluded-domain-detail" else set()
+            self.assertEqual(set(example), set(admission) | allowed_extra)
+            self.assertEqual(set(example["verdict"]), set(admission["verdict"]))
+            self.assertEqual(set(example["check_statuses"]), set(admission["check_statuses"]))
+            self.assertEqual(set(example["tool_usage_review"]), {"inventory_complete", "calls"})
+            self.assertEqual(type(example["tool_usage_review"]["inventory_complete"]), bool)
+            for call in example["tool_usage_review"]["calls"]:
+                self.assertEqual(set(call), set(admission["tool_usage_review"]["calls"][0]))
+                self.assertIn(call["status"], ("pass", "fail", "unknown"))
 
     def test_freeze_rejects_repeat_nonempty_symlinks_and_relative_paths(self):
         skill = self.skill_copy()
@@ -338,6 +363,311 @@ class PrepareTests(unittest.TestCase):
             with self.assertRaisesRegex(prepare.PrepareError, "源文件字节变化"):
                 prepare.freeze_command(argparse.Namespace(skill_root=str(skill), run_dir=str(self.root / "mutating-run"), scope_file=[]))
         self.assertFalse((self.root / "mutating-run/runtime/snapshot.json").exists())
+
+    def inventory_report(self, out, complete=True):
+        return {"packet_index": str(out / "index.json"), "tool_usage_review": {
+            "inventory_complete": complete,
+            "calls": [{"message_id": item["message_id"], "tool_call_id": item["tool_call_id"],
+                       "tool_name": item["fields"].get("name", [{"value": "unknown"}])[0]["value"],
+                       "status": "unknown", "reason": "离线仅核验清单", "evidence_refs": []}
+                      for item in self.load(out, "tool-calls.json")
+                      if isinstance(item["message_id"], str) and isinstance(item["tool_call_id"], str)]}}
+
+    def approved_spec(self, motif_type="agent"):
+        design = self.dump("approved/design.json", {"prompt": "匿名设计内容"})
+        extra = self.root / "approved/extra.md"
+        extra.write_text("匿名确认设计规则", encoding="utf-8")
+        value = {"schema_version": 1,
+                 "target": {"motif_type": motif_type, "motif_id": "approved-motif", "agent_id": "approved-agent" if motif_type == "agent" else "",
+                            "graph_id": "approved-graph" if motif_type == "workflow" else "", "version": "approved-version"},
+                 "focus": ["匿名用户确认范围"], "exclusions": ["匿名用户确认排除"],
+                 "design_sources": [{"source": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()} for path in (design, extra)],
+                 "checks": [{"id": key, "standard": "用户确认的匿名标准 " + key}
+                            for key in ("identity", "design", "tool_usage", "execution", "approved-check")],
+                 "dimensions": [{"id": "approved-" + kind, "name": "匿名自定义" + kind, "standard": "匿名标准 " + kind,
+                                 "applicability": "匿名适用范围", "kind": kind, "scale": {"min": -7, "max": -2} if kind == "score" else None}
+                                for kind in ("binary", "score", "count", "ratio")]}
+        return self.dump("approved/audit-spec.json", value), value
+
+    def freeze_spec(self, motif_type="agent"):
+        spec_path, spec = self.approved_spec(motif_type)
+        run = self.root / "approved-run"
+        result = self.cli("freeze", "--skill-root", SKILL_ROOT, "--run-dir", run, "--audit-spec", spec_path)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return run / "runtime", spec_path, spec, json.loads(result.stdout)
+
+    def verify_spec(self, runtime):
+        return self.cli("verify-spec", "--spec", runtime / "audit-spec.json", "--snapshot", runtime / "snapshot.json")
+
+    def test_freeze_confirmed_spec_copies_design_and_uses_frozen_schema4_contract(self):
+        runtime, original_path, original, result = self.freeze_spec()
+        frozen = self.load(runtime, "audit-spec.json")
+        module = prepare.audit_spec_module()
+        digest = module.spec_hash(frozen)
+        self.assertEqual(result["audit_spec_sha256"], digest)
+        self.assertNotEqual(digest, module.spec_hash(original))
+        self.assertEqual(dict(original, design_sources=frozen["design_sources"]), frozen)
+        self.assertEqual((runtime / "scope/audit-spec-source.json").read_bytes(), original_path.read_bytes())
+        self.assertEqual([Path(s["source"]).name for s in frozen["design_sources"]], ["design-0001.json", "design-0002.md"])
+        for before, after in zip(original["design_sources"], frozen["design_sources"]):
+            self.assertEqual(Path(after["source"]).parent, runtime / "design")
+            self.assertEqual(Path(after["source"]).read_bytes(), Path(before["source"]).read_bytes())
+            self.assertEqual(after["sha256"], before["sha256"])
+        contract = self.load(runtime, "report-contract.json")
+        report = self.load(runtime, "worker-report-example.json")
+        self.assertEqual(contract["schema_version"], 4)
+        self.assertEqual(report["schema_version"], 4)
+        self.assertEqual(report["audit_spec_sha256"], digest)
+        self.assertEqual(contract["audit_spec_sha256"], digest)
+        self.assertEqual(contract["registered_checks"], original["checks"])
+        self.assertEqual(contract["dimensions"], original["dimensions"])
+        self.assertEqual([c["id"] for c in report["checks"]], [c["id"] for c in original["checks"]])
+        self.assertEqual([d["id"] for d in report["dimensions"]], [d["id"] for d in original["dimensions"]])
+        for dimension in report["dimensions"]:
+            self.assertEqual(set(dimension), {"id", "status", "reason", "value", "evidence_refs"})
+        for key in ("motif_id", "agent_id", "version"):
+            self.assertEqual(report["identity"][key], original["target"][key])
+        snapshot = self.load(runtime, "snapshot.json")
+        self.assertEqual(snapshot["audit_spec_sha256"], digest)
+        self.assertEqual(snapshot["audit_spec_source_sha256"], module.spec_hash(original))
+        self.assertIn("audit-spec.json", {e["path"] for e in snapshot["files"]})
+        self.assertTrue(all("example_for_spec" in e["derived_from"] for e in snapshot["files"]
+                            if e["path"] in ("worker-report-example.json", "report-contract.json")))
+        verified = self.verify_spec(runtime)
+        self.assertEqual(verified.returncode, 0, verified.stderr)
+        self.assertEqual(json.loads(verified.stdout)["audit_spec_sha256"], digest)
+        # 外部设计已改变不会影响冻结规范，也不重新读取原外部 source。
+        Path(original["design_sources"][0]["source"]).write_text("匿名外部设计已改变")
+        self.assertEqual(self.verify_spec(runtime).returncode, 0)
+
+    def test_freeze_workflow_spec_identity_and_empty_dimensions_do_not_keep_demo(self):
+        spec_path, spec = self.approved_spec("workflow")
+        spec["dimensions"] = []
+        self.dump("approved/audit-spec.json", spec)
+        run = self.root / "workflow-run"
+        result = self.cli("freeze", "--skill-root", SKILL_ROOT, "--run-dir", run, "--audit-spec", spec_path)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        runtime = run / "runtime"
+        report = self.load(runtime, "worker-report-example.json")
+        self.assertEqual(report["dimensions"], [])
+        self.assertEqual(report["identity"]["graph_id"], spec["target"]["graph_id"])
+        self.assertEqual(report["identity"]["agent_id"], "")
+        self.assertEqual(self.load(runtime, "report-contract.json")["dimensions"], [])
+        self.assertEqual(self.verify_spec(runtime).returncode, 0)
+
+    def test_freeze_rejects_invalid_confirmed_spec_and_mismatched_design_sha_before_writing(self):
+        spec_path, spec = self.approved_spec()
+        spec["checks"][0]["standard"] = ""
+        self.dump("approved/audit-spec.json", spec)
+        run = self.root / "invalid-spec-run"
+        result = self.cli("freeze", "--skill-root", SKILL_ROOT, "--run-dir", run, "--audit-spec", spec_path)
+        self.assertEqual(result.returncode, 2)
+        self.assertFalse(run.exists())
+        spec["checks"][0]["standard"] = "匿名确认标准"
+        spec["design_sources"][0]["sha256"] = "b" * 64
+        self.dump("approved/audit-spec.json", spec)
+        result = self.cli("freeze", "--skill-root", SKILL_ROOT, "--run-dir", run, "--audit-spec", spec_path)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("设计来源哈希", result.stderr)
+        self.assertFalse(run.exists())
+
+    def test_verify_spec_detects_every_frozen_resource_tamper(self):
+        runtime, _, _, _ = self.freeze_spec()
+        snapshot = self.load(runtime, "snapshot.json")
+        for entry in snapshot["files"]:
+            path = runtime / entry["path"]
+            body = path.read_bytes()
+            with self.subTest(resource=entry["path"]):
+                path.write_bytes(body + b"\nchanged")
+                try:
+                    result = self.verify_spec(runtime)
+                    self.assertEqual(result.returncode, 2, result.stdout)
+                    self.assertIn("冻结资源哈希或大小变化", result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+                finally:
+                    path.write_bytes(body)
+
+    def test_verify_spec_refuses_unsafe_snapshot_paths_missing_resources_and_external_design(self):
+        runtime, _, _, _ = self.freeze_spec()
+        snapshot = self.load(runtime, "snapshot.json")
+        for path in ("../escaped", "/absolute/escaped", "./audit-spec.json"):
+            bad = copy.deepcopy(snapshot)
+            bad["files"][0]["path"] = path
+            self.dump("approved-run/runtime/snapshot.json", bad)
+            with self.subTest(path=path):
+                self.assertEqual(self.verify_spec(runtime).returncode, 2)
+        for removed in ("skill/templates/style.css", "design/design-0001.json", "scope/audit-spec-source.json"):
+            bad = copy.deepcopy(snapshot)
+            bad["files"] = [e for e in bad["files"] if e["path"] != removed]
+            self.dump("approved-run/runtime/snapshot.json", bad)
+            with self.subTest(removed=removed):
+                self.assertEqual(self.verify_spec(runtime).returncode, 2)
+        self.dump("approved-run/runtime/snapshot.json", snapshot)
+        frozen = self.load(runtime, "audit-spec.json")
+        frozen["design_sources"][0]["source"] = str(self.root / "approved/design.json")
+        self.dump("approved-run/runtime/audit-spec.json", frozen)
+        spec_entry = next(e for e in snapshot["files"] if e["path"] == "audit-spec.json")
+        spec_entry.update(sha256=hashlib.sha256((runtime / "audit-spec.json").read_bytes()).hexdigest(),
+                          size_bytes=(runtime / "audit-spec.json").stat().st_size)
+        snapshot["audit_spec_sha256"] = prepare.audit_spec_module().spec_hash(frozen)
+        self.dump("approved-run/runtime/snapshot.json", snapshot)
+        result = self.verify_spec(runtime)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("runtime 内冻结设计文件", result.stderr)
+
+    def test_call_inventory_covers_composite_ids_across_all_rounds(self):
+        out, _ = self.packet(history(complete_debug("message-1"), complete_debug("message-2")))
+        report = self.inventory_report(out)
+        verification = prepare.verify_call_inventory(report, out / "index.json")
+        self.assertEqual(verification, {"packets": 1, "known_calls": 2, "reported_calls": 2,
+                                        "complete_packets": 1, "unidentified_calls": 0})
+        # 两轮允许相同 tool_call_id，但不能漏掉一轮或把同长度的 ID 换掉。
+        for mode in ("omitted", "same-length-wrong-call-id", "wrong-message", "duplicate", "invented", "reordered"):
+            with self.subTest(mode=mode):
+                bad = copy.deepcopy(report)
+                calls = bad["tool_usage_review"]["calls"]
+                if mode == "omitted":
+                    calls.pop()
+                elif mode == "same-length-wrong-call-id":
+                    calls[0]["tool_call_id"] = "call-2"
+                elif mode == "wrong-message":
+                    calls[0]["message_id"] = "other-message"
+                elif mode == "duplicate":
+                    calls[1] = copy.deepcopy(calls[0])
+                elif mode == "invented":
+                    calls.append(dict(calls[0], tool_call_id="invented-call"))
+                else:
+                    calls.reverse()
+                with self.assertRaises(prepare.PrepareError):
+                    prepare.verify_call_inventory(bad, out / "index.json")
+
+    def test_call_inventory_merges_start_end_but_keeps_initial_error_and_retry(self):
+        debug = complete_debug()
+        initial = {"tool_call_id": "call-1", "name": "synthetic-tool", "request": {"attempt": 1},
+                   "error": "匿名首次错误", "status": "failed"}
+        retry = {"tool_call_id": "call-retry", "name": "synthetic-tool", "request": {"attempt": 2},
+                 "output": {"ok": True}, "status": "ok"}
+        debug["tool_calls_json"] = json.dumps([initial, retry])
+        events = [{"type": "tool_start", "payload": {"tool_payload": {k: initial[k] for k in ("tool_call_id", "name", "request")}}},
+                  {"type": "tool_end", "payload": {"tool_payload": initial}},
+                  {"type": "tool_start", "payload": {"tool_payload": {k: retry[k] for k in ("tool_call_id", "name", "request")}}},
+                  {"type": "tool_end", "payload": {"tool_payload": retry}}]
+        events.extend(e for e in json.loads(complete_debug()["raw_events_json"]) if "tool_payload" not in e["payload"])
+        debug["raw_events_json"] = json.dumps(events)
+        out, _ = self.packet(history(debug))
+        report = self.inventory_report(out)
+        calls = report["tool_usage_review"]["calls"]
+        self.assertEqual([c["tool_call_id"] for c in calls], ["call-1", "call-retry"])
+        calls[0]["status"], calls[1]["status"] = "fail", "pass"
+        self.assertEqual(prepare.verify_call_inventory(report, out / "index.json")["known_calls"], 2)
+        self.assertEqual([c["status"] for c in calls], ["fail", "pass"])
+        report["tool_usage_review"]["calls"] = [calls[1]]
+        with self.assertRaisesRegex(prepare.PrepareError, "集合"):
+            prepare.verify_call_inventory(report, out / "index.json")
+
+    def test_call_inventory_incomplete_packets_still_cover_every_known_call(self):
+        out, _ = self.packet(history(has_more=True))
+        report = self.inventory_report(out, complete=False)
+        self.assertEqual(prepare.verify_call_inventory(report, out / "index.json")["known_calls"], 1)
+        report["tool_usage_review"]["inventory_complete"] = True
+        with self.assertRaisesRegex(prepare.PrepareError, "完整 packet"):
+            prepare.verify_call_inventory(report, out / "index.json")
+        report["tool_usage_review"].update(inventory_complete=False, calls=[])
+        with self.assertRaisesRegex(prepare.PrepareError, "集合"):
+            prepare.verify_call_inventory(report, out / "index.json")
+
+    def test_call_inventory_missing_identity_and_message_gaps_cannot_claim_complete(self):
+        out, index = self.packet(history())
+        tools = self.load(out, "tool-calls.json")
+        original = copy.deepcopy(tools)
+        tools.append(dict(copy.deepcopy(tools[0]), tool_call_id=None, missing_fields=["tool_call_id"]))
+        self.dump("packet/tool-calls.json", tools)
+        report = self.inventory_report(out, complete=False)
+        verification = prepare.verify_call_inventory(report, out / "index.json")
+        self.assertEqual(verification["known_calls"], 1)
+        self.assertEqual(verification["unidentified_calls"], 1)
+        self.assertEqual(verification["complete_packets"], 0)
+        report["tool_usage_review"]["inventory_complete"] = True
+        with self.assertRaises(prepare.PrepareError):
+            prepare.verify_call_inventory(report, out / "index.json")
+        # 不信任单独的 history_complete=true：关联消息的缺口也参与完整真值。
+        self.dump("packet/tool-calls.json", original)
+        index["messages"][0]["missing_fields"] = ["identity.conflict"]
+        self.dump("packet/index.json", index)
+        with self.assertRaises(prepare.PrepareError):
+            prepare.verify_call_inventory(report, out / "index.json")
+
+    def test_workflow_inventory_uses_native_session_cycle_node_without_agent_messages(self):
+        out = self.root / "workflow-packet"
+        keys = [{"session_id": "native-session", "exec_cycle": cycle, "node_id": "tool-node", "missing_fields": []} for cycle in (0, 1)]
+        index = {"motif_type": "workflow", "session_id": "native-session", "graph_id": "native-graph", "history_complete": True,
+                 "tool_inventory_complete": True, "messages": [], "executions": keys,
+                 "files": {"tool_calls": "tool-calls.json"}}
+        self.dump("workflow-packet/index.json", index)
+        self.dump("workflow-packet/tool-calls.json", [dict(item, tool_name="native-tool") for item in keys])
+        report = {"identity": {"motif_type": "workflow", "graph_id": "native-graph"},
+                  "packet_index": str(out / "index.json"), "tool_usage_review": {"inventory_complete": True,
+                  "calls": [dict(item, tool_name="native-tool", status="fail" if item["exec_cycle"] == 0 else "pass") for item in keys]}}
+        verification = prepare.verify_call_inventory(report, out / "index.json")
+        self.assertEqual(verification["known_calls"], 2)
+        self.assertEqual(verification["complete_packets"], 1)
+        for mode in ("omitted", "wrong-cycle", "bool-cycle", "wrong-node", "wrong-session", "reordered", "invented-agent"):
+            bad = copy.deepcopy(report)
+            calls = bad["tool_usage_review"]["calls"]
+            if mode == "omitted":
+                calls.pop(0)
+            elif mode == "wrong-cycle":
+                calls[0]["exec_cycle"] = 8
+            elif mode == "bool-cycle":
+                calls[0]["exec_cycle"] = False
+            elif mode == "wrong-node":
+                calls[0]["node_id"] = "another-node"
+            elif mode == "wrong-session":
+                calls[0]["session_id"] = "another-session"
+            elif mode == "reordered":
+                calls.reverse()
+            else:
+                calls[0] = {"message_id": "fake-agent-message", "tool_call_id": "fake-call"}
+            with self.subTest(mode=mode), self.assertRaises(prepare.PrepareError):
+                prepare.verify_call_inventory(bad, out / "index.json")
+        for missing in ("tool_inventory_complete", "history_complete", "execution-details", "ambiguous-executions"):
+            bad_index = copy.deepcopy(index)
+            if missing == "execution-details":
+                bad_index["executions"][0]["missing_fields"] = ["trace"]
+            elif missing == "ambiguous-executions":
+                bad_index["ambiguous_executions"] = [{"session_id": "native-session", "exec_cycle": 0, "node_id": "ambiguous-node"}]
+            else:
+                bad_index[missing] = False
+            self.dump("workflow-packet/index.json", bad_index)
+            with self.subTest(missing=missing), self.assertRaises(prepare.PrepareError):
+                prepare.verify_call_inventory(report, out / "index.json")
+            partial = copy.deepcopy(report)
+            partial["tool_usage_review"]["inventory_complete"] = False
+            self.assertEqual(prepare.verify_call_inventory(partial, out / "index.json")["known_calls"], 2)
+        self.dump("workflow-packet/index.json", index)
+        report["identity"]["graph_id"] = "wrong-graph"
+        with self.assertRaisesRegex(prepare.PrepareError, "身份不一致"):
+            prepare.verify_call_inventory(report, out / "index.json")
+
+    def test_call_inventory_refuses_unsafe_or_unregistered_packet_paths(self):
+        out, index = self.packet(history())
+        report = self.inventory_report(out)
+        report["packet_index"] = str(self.root / "unregistered/index.json")
+        with self.assertRaisesRegex(prepare.PrepareError, "已注册 packet"):
+            prepare.verify_call_inventory(report, out / "index.json")
+        report["packet_index"] = str(out / "index.json")
+        for path in ("../tool-calls.json", "/absolute/tool-calls.json", "nested/tool-calls.json", "./tool-calls.json"):
+            index["files"]["tool_calls"] = path
+            self.dump("packet/index.json", index)
+            with self.subTest(path=path), self.assertRaises(prepare.PrepareError):
+                prepare.verify_call_inventory(report, out / "index.json")
+        index["files"]["tool_calls"] = "tool-calls.json"
+        self.dump("packet/index.json", index)
+        tool_path = out / "tool-calls.json"
+        tool_path.rename(out / "original-calls.json")
+        tool_path.symlink_to(out / "original-calls.json")
+        with self.assertRaisesRegex(prepare.PrepareError, "符号链接"):
+            prepare.verify_call_inventory(report, out / "index.json")
 
     def test_complete_history_does_not_need_debug_and_preserves_raw_values(self):
         out, index = self.packet(history())

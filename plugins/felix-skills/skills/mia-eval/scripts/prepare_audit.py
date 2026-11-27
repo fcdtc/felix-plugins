@@ -230,6 +230,166 @@ def citations_command(args):
     return verify_report_citations(report, index)
 
 
+def relative_resource(value, where):
+    require(isinstance(value, str) and bool(value) and "\\" not in value,
+            where + " 必须是安全相对路径")
+    path = Path(value)
+    require(not path.is_absolute() and ".." not in path.parts and str(path) == value and value != ".",
+            where + " 必须是安全相对路径")
+    return path
+
+
+def verify_call_inventory(report, packet_index):
+    """精确核验 Agent/Workflow 原生调用键；仅消费同级 JSON，不执行证据。"""
+    require(isinstance(report, dict), "报告必须是对象")
+    index_path = physical_path(packet_index)
+    require(report.get("packet_index") == str(index_path), "report.packet_index 与已注册 packet 路径不一致")
+    index = parse_json(read_bytes(index_path))
+    require(isinstance(index, dict) and isinstance(index.get("files"), dict), "packet 缺 files 对象")
+    registered = relative_resource(index["files"].get("tool_calls"), "packet.files.tool_calls")
+    require(registered == Path("tool-calls.json"), "packet 工具索引必须为同级 tool-calls.json")
+    tools = parse_json(read_bytes(index_path.parent / registered))
+    require(isinstance(tools, list), "tool-calls.json 必须是数组")
+    require(type(index.get("history_complete")) is bool, "packet 缺 history_complete 布尔值")
+    identity = report.get("identity", {})
+    require(isinstance(identity, dict), "report.identity 必须是对象")
+    workflow = identity.get("motif_type") == "workflow"
+    require(index.get("motif_type", "agent") == ("workflow" if workflow else "agent"), "报告与 packet motif_type 不一致")
+
+    def nonempty(value):
+        return isinstance(value, str) and bool(value.strip())
+
+    def call_key(item):
+        if workflow:
+            key = (item.get("session_id"), item.get("exec_cycle"), item.get("node_id"))
+            valid = nonempty(key[0]) and type(key[1]) is int and key[1] >= 0 and nonempty(key[2])
+        else:
+            key = (item.get("message_id"), item.get("tool_call_id"))
+            valid = all(nonempty(value) for value in key)
+        return key if valid else None
+
+    if workflow:
+        require(index.get("messages") == [], "Workflow packet 不能伪造 Agent messages")
+        require(nonempty(index.get("session_id")) and nonempty(index.get("graph_id")), "Workflow packet 缺原生 session_id/graph_id")
+        require(identity.get("graph_id") == index["graph_id"], "Workflow 报告与 packet graph_id 身份不一致")
+        require(type(index.get("tool_inventory_complete")) is bool, "Workflow packet 缺 tool_inventory_complete")
+        associated = index.get("executions")
+        require(isinstance(associated, list) and all(isinstance(e, dict) for e in associated), "Workflow packet 缺 executions 数组")
+        associated_keys = [call_key(item) for item in associated]
+        valid_keys = [key for key in associated_keys if key is not None]
+        require(all(key[0] == index["session_id"] for key in valid_keys), "Workflow executions 会话身份冲突")
+        require(len(valid_keys) == len(set(valid_keys)), "Workflow executions 原生复合 ID 重复")
+        valid_keys = set(valid_keys)
+    else:
+        associated = index.get("messages")
+        require(isinstance(associated, list) and all(isinstance(m, dict) for m in associated), "packet 缺 messages 数组")
+        valid_keys = [m["message_id"] for m in associated if nonempty(m.get("message_id"))]
+        require(len(valid_keys) == len(set(valid_keys)), "packet message_id 重复")
+        valid_keys = set(valid_keys)
+    review = report.get("tool_usage_review")
+    require(isinstance(review, dict) and type(review.get("inventory_complete")) is bool and isinstance(review.get("calls"), list),
+            "报告缺 tool_usage_review 调用清单")
+    known, seen, missing_identity = [], set(), False
+    for item in tools:
+        require(isinstance(item, dict), "工具索引 item 必须是对象")
+        key = call_key(item)
+        if key is None:
+            missing_identity = True
+            continue
+        require((key if workflow else key[0]) in valid_keys, "工具索引调用身份未注册于 packet 原生执行索引")
+        require(key not in seen, "工具索引复合调用 ID 重复")
+        seen.add(key)
+        known.append(key)
+    reported = []
+    for item in review["calls"]:
+        require(isinstance(item, dict), "报告调用 item 必须是对象")
+        key = call_key(item)
+        require(key is not None, "报告调用缺可识别原生复合 ID")
+        reported.append(key)
+    require(len(reported) == len(set(reported)), "报告复合调用 ID 重复")
+    require(set(reported) == seen, "报告调用复合 ID 集合与 packet 不一致：calls 无缺项且不能额外造 calls")
+    require(reported == known, "报告调用顺序与 packet 索引顺序不一致；源顺序不明确时保留原顺序")
+    associated_complete = all((call_key(item) is not None if workflow else nonempty(item.get("message_id"))) and
+                              isinstance(item.get("missing_fields"), list) and not item["missing_fields"] for item in associated)
+    details_complete = all(isinstance(item.get("missing_fields"), list) and not item["missing_fields"] for item in tools)
+    complete = index["history_complete"] and associated_complete and details_complete and not missing_identity
+    if workflow:
+        ambiguous = index.get("ambiguous_executions", [])
+        require(isinstance(ambiguous, list), "Workflow ambiguous_executions 必须是数组")
+        complete = complete and index["tool_inventory_complete"] and not ambiguous
+    require(not review["inventory_complete"] or complete,
+            "inventory_complete=true 需要完整 packet history、关联执行与调用身份及详情无缺口")
+    return {"packets": 1, "known_calls": len(known), "reported_calls": len(reported),
+            "complete_packets": int(complete), "unidentified_calls": len(tools) - len(known)}
+
+
+def audit_spec_module():
+    """仅载入当前维护脚本的可信同级规范模块，不查找下载目录。"""
+    path = physical_path(Path(__file__).absolute().with_name("audit_spec.py"))
+    module = ModuleType("mia_eval_prepare_spec")
+    module.__file__ = str(path)
+    exec(compile(read_bytes(path), str(path), "exec"), module.__dict__)
+    return module
+
+
+def verify_spec_command(args):
+    require(sys.flags.isolated, "解析下载 JSON 必须使用 python -I")
+    module = audit_spec_module()
+    spec_path, snapshot_path = physical_path(args.spec), physical_path(args.snapshot)
+    runtime = snapshot_path.parent
+    require(snapshot_path.name == "snapshot.json" and spec_path == runtime / "audit-spec.json",
+            "verify-spec 必须核验同一 runtime 的 audit-spec.json/snapshot.json")
+    snapshot = parse_json(read_bytes(snapshot_path))
+    require(isinstance(snapshot, dict) and snapshot.get("schema_version") == 1 and isinstance(snapshot.get("files"), list),
+            "snapshot 格式不合法")
+    registered = {}
+    for entry in snapshot["files"]:
+        require(isinstance(entry, dict), "snapshot.files 必须是对象数组")
+        relative = relative_resource(entry.get("path"), "snapshot.files.path")
+        require(str(relative) not in registered, "snapshot 路径重复")
+        digest = entry.get("sha256")
+        require(isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest) is not None, "snapshot SHA-256 不合法")
+        require(type(entry.get("size_bytes")) is int and entry["size_bytes"] >= 0, "snapshot size_bytes 不合法")
+        body = read_bytes(runtime / relative)
+        require(sha256(body) == digest and len(body) == entry["size_bytes"], "冻结资源哈希或大小变化: " + str(relative))
+        registered[str(relative)] = entry
+    require("audit-spec.json" in registered, "snapshot 未登记 audit-spec.json")
+    spec = module.verify_spec_file(spec_path, snapshot.get("audit_spec_sha256"))
+    require(isinstance(snapshot.get("audit_spec_sha256"), str), "snapshot 缺冻结规范 canonical hash")
+    for source in spec["design_sources"]:
+        path = physical_path(source["source"])
+        require(runtime in path.parents and path.parent == runtime / "design", "规范 design_sources 必须是 runtime 内冻结设计文件")
+        relative = str(path.relative_to(runtime))
+        require(relative in registered and registered[relative]["sha256"] == source["sha256"],
+                "design_sources 与冻结资源登记不一致: " + relative)
+    source_relative = relative_resource(snapshot.get("audit_spec_source"), "snapshot.audit_spec_source")
+    require(str(source_relative) in registered, "snapshot 未登记用户确认规范副本")
+    original = module.verify_spec_file(runtime / source_relative, snapshot.get("audit_spec_source_sha256"))
+    require(isinstance(snapshot.get("audit_spec_source_sha256"), str), "snapshot 缺确认原规范 canonical hash")
+    rewrites = snapshot.get("design_source_rewrites")
+    require(isinstance(rewrites, list) and len(rewrites) == len(spec["design_sources"]) == len(original["design_sources"]),
+            "snapshot 设计来源改写记录缺失")
+    for rewrite, before, after in zip(rewrites, original["design_sources"], spec["design_sources"]):
+        require(rewrite == {"source": before["source"], "frozen_source": after["source"], "sha256": after["sha256"]} and
+                before["sha256"] == after["sha256"], "设计来源改写记录与规范不一致")
+    require(dict(original, design_sources=spec["design_sources"]) == spec, "冻结规范改变了用户确认标准或范围")
+    frozen_files, _ = resource_files(runtime / "skill")
+    require({str(path.relative_to(runtime)) for path in frozen_files} ==
+            {path for path in registered if path.startswith("skill/")}, "snapshot 未完整登记冻结 Skill 资源")
+    require({"worker-report-example.json", "report-contract.json"}.issubset(registered), "snapshot 缺冻结报告资源")
+    for folder in ("scope", "design"):
+        directory = physical_path(runtime / folder)
+        require(directory.is_dir(), "缺冻结资源目录: " + folder)
+        actual = set()
+        for path in directory.rglob("*"):
+            path = physical_path(path)
+            if path.is_file():
+                actual.add(str(path.relative_to(runtime)))
+        require(actual == {path for path in registered if path.startswith(folder + "/")},
+                "snapshot 未完整登记冻结资源: " + folder)
+    return {"audit_spec_sha256": module.spec_hash(spec), "files": len(registered), "design_sources": len(spec["design_sources"])}
+
+
 def resource_files(root):
     """仅固定技能维护资源；templates 的目录树也完整保留。"""
     root = physical_path(root)
@@ -257,9 +417,9 @@ def resource_files(root):
     return sorted(files), sorted(directories)
 
 
-def report_contract(renderer, source):
-    """字段来自已验证的所有 demo，枚举直接来自冻结校验器的 AST。"""
-    manifest, reports, synthesis = renderer.demo_data(version=3)
+def report_contract(renderer, source, audit_spec=None):
+    """字段来自已验证的 schema4 demo，冻结规范约束真实 worker 示例。"""
+    manifest, reports, synthesis = renderer.demo_data(version=4)
     renderer.validate_manifest(manifest)
     renderer.validate_synthesis(synthesis, manifest)
     for report in reports.values():
@@ -267,17 +427,17 @@ def report_contract(renderer, source):
     require(renderer.assess(manifest, reports["pass"])[0] == "pass", "renderer pass 示例不通过")
     objects = {}
 
-    def collect(value, where):
+    def collect(value, where, adapt=False):
         if isinstance(value, dict):
             names = list(value)
-            if where in objects:
+            if where in objects and not adapt:
                 require(objects[where] == names, "demo 对象字段不一致: " + where)
             objects[where] = names
             for key, item in value.items():
-                collect(item, where + "." + key)
+                collect(item, where + "." + key, adapt=adapt)
         elif isinstance(value, list):
             for item in value:
-                collect(item, where + "[]")
+                collect(item, where + "[]", adapt=adapt)
 
     for report in reports.values():
         collect(report, "case")
@@ -293,6 +453,10 @@ def report_contract(renderer, source):
                 return
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "enum":
             choices, where = node.args[1:3]
+            # current(value) 在 schema4 合同中取真分支；不执行 AST 或下载的表达式。
+            if (isinstance(choices, ast.IfExp) and isinstance(choices.test, ast.Call) and
+                    isinstance(choices.test.func, ast.Name) and choices.test.func.id == "current"):
+                choices = choices.body
             if isinstance(choices, ast.Constant) and isinstance(choices.value, str):
                 name = where.value if isinstance(where, ast.Constant) else bindings.get(getattr(where, "id", ""))
                 if isinstance(name, str):
@@ -302,7 +466,7 @@ def report_contract(renderer, source):
 
     tree = ast.parse(source)
     for node in tree.body:
-        if isinstance(node, ast.FunctionDef) and node.name == "validate_case":
+        if isinstance(node, ast.FunctionDef) and node.name.startswith("validate_"):
             walk(node, {})
     contract = {
         "schema_version": manifest["schema_version"],
@@ -314,30 +478,48 @@ def report_contract(renderer, source):
         "numeric_nullable_fields": ["case.timeline[].duration_ms"] + ["case.metrics." + key for key in renderer.METRICS],
         "rules": [
             "对象字段必需且仅允许 object_fields 所列字段；数组可为空，ID 和关联字段用字符串。",
-            "tool_usage_review 必需且仅含 inventory_complete:boolean 与 calls:array；calls 每项仅含 message_id/tool_call_id/tool_name/status/reason 字符串与 evidence_refs 字符串数组。",
+            "tool_usage_review 必需且仅含 inventory_complete:boolean 与 calls:array；Agent calls 每项含 message_id/tool_call_id/tool_name/status/reason/outcome 字符串与 evidence_refs 字符串数组；Workflow 原生调用用 session_id/exec_cycle/node_id 替代 message_id/tool_call_id，exec_cycle 是非负整数。",
             "calls 状态仅 pass/fail/unknown；pass/fail 必须引用本报告 evidence_index，unknown 说明缺口且保留在已知调用分母。",
-            "调用键 (message_id,tool_call_id) 在本 case 唯一，start/end 合并一次，初次错误和修正重试分别记一次，修正不覆盖原 fail。",
+            "Agent 调用键 (message_id,tool_call_id)、Workflow 调用键 (session_id,exec_cycle,node_id) 在本 case 唯一，start/end 合并一次，初次错误和修正重试分别记一次，修正不覆盖原 fail；Workflow 不伪造 Agent 消息，不能把未知 LLM 内部调用认领为完整工具清单。",
             "逐条核对 packet 的 index.json 与 tool-calls.json 全部调用索引，核对完整轮次，calls 无缺项；主线程再按复合 ID 核对集合，不只核对数量。",
             "inventory_complete 仅在全部轮次及调用索引核对无缺项时为 true；清单不完整时仅列已知调用下限，不伪造未知总量。",
             "metrics.tool_calls 为 null 或非负整数；inventory_complete=true 时非 null 值必须等于 calls 长度，不完整时不得小于已知 calls 长度。",
             "工具遵循率=全部选定 case 的 calls pass 数/全部 calls 数，按总调用加权，不取案例平均；清单不完整只显示已知占比，零调用 N/A。",
             "设计遵循率=全部 checks 的 pass 条数/全部 checks 条数，不筛检查 ID 或类型、不平均各 case；零 checks 为 N/A。设计遵循通过案例占比单独按 case 统计。",
-            "先读 baseline/audit-brief.json：design_summary 指向历史职责；focus/exclusions/scope_rules 限定本次可检查内容。引用领域原规则前核对适用范围，显式排除的细则不扣分。",
+            "先读 runtime/audit-spec.json，以它为唯一评测规范；可选 baseline/audit-brief.json 只作导航。统一规范来自用户确认，冻结和结构校验绝不能代替用户确认；design_summary 指向历史职责；focus/exclusions 限定本次可检查内容。引用领域原规则前核对适用范围，显式排除的细则不扣分。",
             "新增主动事项依据实际独立目的、额外内容和生成/push 参数；任务介绍、原交付说明及通知规则允许的有据关怀按原通知职责判断，思考标签不是新增或发送证据。",
-            "逐项账包含适用查询、安排评估、生产及通知阶段；必要分页仍可续且无同范围完整替代时，execution 与 completion_gate 分别引用未收尾证据，不推测隐藏页具体遗漏。",
+            "逐项账包含适用查询、安排评估、生产及通知阶段；必要分页仍可续且无同范围完整替代时，execution 引用未收尾证据，不推测隐藏页具体遗漏。schema4 禁止 completion_gate/smoothness 固定检查。",
+            "audit_spec_sha256 必须与冻结规范 canonical hash 一致；checks 必须逐项覆盖 registered_checks，不能新增/漏项或另编标准。",
+            "dimensions 结果固定 id/status/reason/value/evidence_refs，仅覆盖规范注册维度；名称、标准、适用范围及 score 量尺来自统一规范，不保留 demo 自定义维度。binary 状态 pass/fail/unknown/not_applicable 且 value 永远 null；其他 kind 状态 measured/unknown/not_applicable，unknown/not_applicable 的 value 为 null。",
+            "dimensions[].value 为 number/object/null：score 的 measured value 必须在有限 scale.min/max 范围内（允许负值），不擅设达标阈值；count 是非负整数；ratio 保留非负有限 numerator/denominator 对象，零分母显示 N/A。",
+            "派发 worker 前与 summary 前运行 verify-spec --spec runtime/audit-spec.json --snapshot runtime/snapshot.json 核验规范、冻结设计与全部资源；不可只核验规范文件本身。",
             "packet input-index.json 提供原输入及 mapped 输入的根类型、源哈希和规范定位；直接引用自动 locator（RFC6901 根为空字符串，嵌套容器用 JSON 编码 Pointer 链），用 verify-citations --packet INDEX --report REPORT 或 case --packet INDEX 解析并核验已注册来源。未经注册的来源保留 unchecked，不冒充全量证据定位已验证。",
             "进度或报告交付不是宿主 completed；首条 case_key+ordinal 核对后 started，report-ready 仍占槽，宿主完成通知后才 finished 并持续补位。只有必要人工输入阻塞全部剩余工作时暂停。",
-            "逐调用 fail 不自动改变整体分类，原 checks/findings/struggles 仍按审计标准决定；tool_usage 同名 check 为工具使用案例检查，不是调用率。",
+            "tool_usage 检查归纳同一 calls：存在 fail 则 fail，无 fail 但 unknown 或库存不全则 unknown，完整且全 pass（含零调用）则 pass；内置检查及 motif_flow 发现决定整体分类，自定义 dimensions/custom_dimension 发现完全独立，不改变内置分类。",
+            "outcome 仅 success/no_error/input_rejected/non_input_error/unknown，status 依次 pass/pass/fail/pass/unknown；仅 Agent 入参错误被 Tool 拒绝算错，业务语义归 design，非入参运行失败另记事实。",
             "业务调用判定读取 skill/references/tool-call-scoring.md；HTML 仅展示调用顺序、工具名、判定、原因，不展示调用敏感 ID 或证据原文。",
             "schema_version 与 manifest 一致；case_key 必须属于 manifest。身份未知用空字符串，不能认领目标身份。",
             "checks/evidence_index/findings 的 id 与 timeline 的正整数 step 各自唯一。",
-            "evidence_refs 引用本报告 evidence_index；非 unknown 检查、confirmed 发现和 struggle 必须有引用。",
+            "evidence_refs 引用本报告 evidence_index；非 unknown 检查、confirmed 发现与已判定维度必须有引用；schema4 无 struggles 字段。",
             "metrics 与 duration_ms 未提供用 null；已提供须非负有限数值，不能用 bool。",
-            "thinking 缺失不阻断通过；baseline/trace 不完整、必要检查或判定 unknown 不能认领顺畅通过。",
+            "thinking 缺失不阻断通过；baseline/trace 不完整、必要检查或判定 unknown 不能认领通过。",
             "终态正常不等于流程完成；工具 Mock 不等于 Agent 失败。分类/比率由固定 renderer 重算。",
         ],
     }
-    return reports["pass"], contract
+    example = reports["pass"]
+    if audit_spec is not None:
+        manifest, example = renderer.example_for_spec(audit_spec)
+        renderer.validate_manifest(manifest)
+        renderer.validate_case(example, manifest)
+        contract.update(audit_spec_sha256=renderer.audit_spec_hash(audit_spec),
+                        registered_checks=audit_spec["checks"], dimensions=audit_spec["dimensions"],
+                        required_check_ids=sorted(check["id"] for check in audit_spec["checks"]))
+        # 自定义规范可以没有维度，保留 demo 汇总出的对象字段定义，但不留下其结果值。
+        collect(example, "case", adapt=True)
+        if audit_spec["target"]["motif_type"] == "workflow":
+            contract["object_fields"]["case.tool_usage_review.calls[]"] = [
+                "session_id", "exec_cycle", "node_id", "tool_name", "status", "outcome", "reason", "evidence_refs"]
+    return example, contract
 
 
 def freeze_command(args):
@@ -354,8 +536,21 @@ def freeze_command(args):
     files, directories = resource_files(root)
     scopes = [physical_path(path) for path in (args.scope_file or [])]
     require(all(run != path and run not in path.parents for path in scopes), "规则源不允许位于 RUN_DIR 内")
-    sources = files + scopes
+    spec_path = getattr(args, "audit_spec", None)
+    module, audit_spec, design_paths = None, None, []
+    if spec_path is not None:
+        spec_path = physical_path(spec_path)
+        require(run != spec_path and run not in spec_path.parents, "确认规范源不允许位于 RUN_DIR 内")
+        module = audit_spec_module()
+        audit_spec = module.verify_spec_file(spec_path)
+        design_paths = [physical_path(item["source"]) for item in audit_spec["design_sources"]]
+        require(all(run != path and run not in path.parents for path in design_paths), "设计来源不允许位于 RUN_DIR 内")
+    sources = files + scopes + ([spec_path] if spec_path is not None else []) + design_paths
     contents = {path: read_bytes(path) for path in sources}
+    if audit_spec is not None:
+        require(parse_json(contents[spec_path]) == audit_spec, "读取期间确认规范变化")
+        for path, descriptor in zip(design_paths, audit_spec["design_sources"]):
+            require(sha256(contents[path]) == descriptor["sha256"], "设计来源哈希与确认规范不一致: " + str(path))
     for path in sources:
         require(read_bytes(path) == contents[path], "复制前源文件字节变化: " + str(path))
     private_dir(run)
@@ -374,6 +569,30 @@ def freeze_command(args):
         write_bytes(destination, contents[path])
         entries.append({"source_path": str(path), "path": str(destination.relative_to(runtime)),
                         "sha256": sha256(contents[path]), "size_bytes": len(contents[path])})
+    spec_source_hash, frozen_spec_hash = None, None
+    if audit_spec is not None:
+        spec_source_hash = module.spec_hash(audit_spec)
+        destination = runtime / "scope/audit-spec-source.json"
+        write_bytes(destination, contents[spec_path])
+        entries.append({"source_path": str(spec_path), "path": str(destination.relative_to(runtime)),
+                        "sha256": sha256(contents[spec_path]), "size_bytes": len(contents[spec_path])})
+        frozen_sources = []
+        for i, (path, descriptor) in enumerate(zip(design_paths, audit_spec["design_sources"]), 1):
+            destination = runtime / "design" / ("design-%04d" % i + path.suffix)
+            write_bytes(destination, contents[path])
+            entries.append({"source_path": str(path), "path": str(destination.relative_to(runtime)),
+                            "sha256": sha256(contents[path]), "size_bytes": len(contents[path])})
+            frozen_sources.append({"source": str(destination), "sha256": descriptor["sha256"]})
+        # 只重写可追溯来源位置，不改变经用户确认的标准、适用范围或维度。
+        audit_spec = dict(audit_spec, design_sources=frozen_sources)
+        module.validate_spec(audit_spec)
+        frozen_spec_hash = module.spec_hash(audit_spec)
+        body = json_bytes(audit_spec)
+        write_bytes(runtime / "audit-spec.json", body)
+        entries.append({"source_path": str(spec_path), "path": "audit-spec.json",
+                        "derived_from": "confirmed spec; rewrite design_sources to frozen physical paths",
+                        "sha256": sha256(body), "size_bytes": len(body),
+                        "source_spec_sha256": spec_source_hash, "audit_spec_sha256": frozen_spec_hash})
     require(resource_files(root) == (files, directories), "复制期间固定资源文件集合变化")
     for path in sources:
         require(read_bytes(path) == contents[path], "复制期间源文件字节变化: " + str(path))
@@ -384,16 +603,17 @@ def freeze_command(args):
     renderer = ModuleType("mia_eval_frozen_renderer")
     renderer.__file__ = str(renderer_path)
     exec(compile(renderer_source, str(renderer_path), "exec"), renderer.__dict__)
-    example, contract = report_contract(renderer, renderer_source)
+    example, contract = report_contract(renderer, renderer_source, audit_spec)
     derived = [("worker-report-example.json", example)]
     if callable(getattr(renderer, "axis_examples", None)):
-        derived.append(("axis-examples.json", renderer.axis_examples()))
+        derived.append(("axis-examples.json", renderer.axis_examples(version=4)))
         contract["axis_examples"] = "axis-examples.json"
     derived.append(("report-contract.json", contract))
     for name, value in derived:
         body = json_bytes(value)
         write_bytes(runtime / name, body)
-        derivation = "axis_examples()" if name == "axis-examples.json" else "demo_data(version=3) / validator"
+        derivation = "axis_examples(version=4)" if name == "axis-examples.json" else (
+            "example_for_spec(frozen audit-spec) / validator" if audit_spec is not None else "demo_data(version=4) / validator")
         entries.append({"source_path": str(renderer_path), "derived_from": derivation,
                         "path": name, "sha256": sha256(body), "size_bytes": len(body)})
     # 包括可信脚本执行期间的改动也不能悄悄改变本轮来源。
@@ -404,8 +624,16 @@ def freeze_command(args):
         require(sha256(read_bytes(runtime / entry["path"])) == entry["sha256"], "冻结副本哈希不一致")
     snapshot = {"schema_version": 1, "skill_root": str(root), "run_dir": str(run),
                 "frozen_at": datetime.now(timezone.utc).isoformat(), "files": entries}
+    if audit_spec is not None:
+        snapshot.update(audit_spec_sha256=frozen_spec_hash, audit_spec_source_sha256=spec_source_hash,
+                        audit_spec_source="scope/audit-spec-source.json",
+                        design_source_rewrites=[{"source": str(path), "frozen_source": item["source"], "sha256": item["sha256"]}
+                                                for path, item in zip(design_paths, audit_spec["design_sources"])])
     save_json(runtime / "snapshot.json", snapshot)
-    return {"snapshot": str(runtime / "snapshot.json"), "files": len(entries)}
+    result = {"snapshot": str(runtime / "snapshot.json"), "files": len(entries)}
+    if audit_spec is not None:
+        result["audit_spec_sha256"] = frozen_spec_hash
+    return result
 
 
 # 仅访问明确的结构字段才解析 JSON 字符串；request/output/content 等自然语言不解析。
@@ -1003,6 +1231,7 @@ def main(argv=None):
     freeze.add_argument("--skill-root", required=True)
     freeze.add_argument("--run-dir", required=True)
     freeze.add_argument("--scope-file", action="append", default=[])
+    freeze.add_argument("--audit-spec", help="用户已确认的规范 JSON 物理绝对路径；冻结不代替用户确认")
     packet = commands.add_parser("packet", help="纯本地派生一个 case 的 history/debug 索引")
     packet.add_argument("--history", required=True)
     packet.add_argument("--debug", action="append", default=[])
@@ -1011,12 +1240,16 @@ def main(argv=None):
     citations = commands.add_parser("verify-citations", help="核验报告中 packet 已注册来源的哈希与 JSON Pointer")
     citations.add_argument("--packet", required=True, help="packet 的 index.json 物理绝对路径")
     citations.add_argument("--report", required=True)
+    verify_spec = commands.add_parser("verify-spec", help="派发和汇总前核验规范及全部冻结资源")
+    verify_spec.add_argument("--spec", required=True, help="runtime/audit-spec.json 物理绝对路径")
+    verify_spec.add_argument("--snapshot", required=True, help="同级 runtime/snapshot.json 物理绝对路径")
     args = parser.parse_args(argv)
     try:
-        result = {"freeze": freeze_command, "packet": packet_command, "verify-citations": citations_command}[args.command](args)
+        result = {"freeze": freeze_command, "packet": packet_command, "verify-citations": citations_command,
+                  "verify-spec": verify_spec_command}[args.command](args)
         print(json.dumps(result, ensure_ascii=False, sort_keys=True))
         return 0
-    except (PrepareError, OSError, UnicodeError, RecursionError) as exc:
+    except (ValueError, OSError, UnicodeError, RecursionError) as exc:
         print("审计准备失败：" + str(exc), file=sys.stderr)
         return 2
 

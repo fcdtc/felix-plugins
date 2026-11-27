@@ -3,6 +3,7 @@ import argparse
 import copy
 import importlib.util
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -460,7 +461,7 @@ class ReportTests(unittest.TestCase):
             self.assertIn(text, page)
 
     def test_agent_flow_mock_context_and_legal_block_are_not_failures(self):
-        manifest, reports, _ = renderer.demo_data()
+        manifest, reports, _ = renderer.demo_data(version=3)
         report = reports["pass"]
         context = copy.deepcopy(reports["fail"]["findings"][0])
         context.update(id="platform-mock", scope="platform_context", claim="Mock不执行真实落盘")
@@ -476,7 +477,7 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(renderer.assess(manifest, report)[0], "fail")
 
     def test_agent_flow_premature_final_response_fails(self):
-        manifest, reports, _ = renderer.demo_data()
+        manifest, reports, _ = renderer.demo_data(version=3)
         report = reports["pass"]
         gate = next(c for c in report["checks"] if c["id"] == "completion_gate")
         gate.update(status="fail", observed="仍有第二项待处理即最终结束")
@@ -485,15 +486,15 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(renderer.assess(manifest, report)[0], "insufficient")
 
     def test_agent_flow_requires_scope_and_specialized_checks(self):
-        manifest, reports, _ = renderer.demo_data()
+        manifest, reports, _ = renderer.demo_data(version=3)
         del manifest["audit_scope"]
         with self.assertRaises(renderer.ContractError):
             renderer.validate_manifest(manifest)
-        manifest, reports, _ = renderer.demo_data()
+        manifest, reports, _ = renderer.demo_data(version=3)
         manifest["cases"][0]["required_check_ids"].remove("completion_gate")
         with self.assertRaises(renderer.ContractError):
             renderer.validate_manifest(manifest)
-        manifest, reports, _ = renderer.demo_data()
+        manifest, reports, _ = renderer.demo_data(version=3)
         del reports["fail"]["findings"][0]["scope"]
         with self.assertRaises(renderer.ContractError):
             renderer.validate_case(reports["fail"], manifest)
@@ -501,7 +502,7 @@ class ReportTests(unittest.TestCase):
             renderer.validate_case(self.reports["pass"], manifest)
 
     def test_agent_flow_axes_remain_independent(self):
-        manifest, reports, synthesis = renderer.demo_data()
+        manifest, reports, synthesis = renderer.demo_data(version=3)
         # fail案例执行不通过，设计与结束时机已有完整通过证据。
         page = renderer.render_summary(manifest, reports, synthesis, set())
         self.assertIn("设计遵循通过案例占比</td><td>3 / 4", page)
@@ -514,7 +515,7 @@ class ReportTests(unittest.TestCase):
         self.assertNotEqual(statistics["design_adherence"]["total"], statistics["total"])
 
     def test_axis_examples_distinguish_admission_closure_and_prefetch(self):
-        examples = {e["id"]: e for e in renderer.axis_examples()}
+        examples = {e["id"]: e for e in renderer.axis_examples(version=3)}
         admission = examples["admission-fails-but-closed"]
         self.assertEqual(admission["classification"], "fail")
         self.assertEqual(admission["verdict"], {"design": "fail", "execution": "pass", "smoothness": "smooth"})
@@ -549,7 +550,7 @@ class ReportTests(unittest.TestCase):
                     self.assertEqual(care["tool_usage_review"]["calls"][0]["tool_name"], "push")
 
     def test_agent_flow_struggles_not_raw_counters_determine_recovery(self):
-        manifest, reports, _ = renderer.demo_data()
+        manifest, reports, _ = renderer.demo_data(version=3)
         report = reports["pass"]
         report["metrics"]["business_errors"] = 1
         self.assertEqual(renderer.assess(manifest, report)[0], "pass")
@@ -748,7 +749,7 @@ class ReportTests(unittest.TestCase):
                 renderer.validate_case(old_reports["pass"], new_manifest)
             with self.assertRaisesRegex(renderer.ContractError, "schema_version"):
                 renderer.validate_case(new_reports["pass"], old_manifest)
-        for version in (True, 0, 4, "3"):
+        for version in (True, 0, 5, "3"):
             with self.assertRaises(renderer.ContractError):
                 renderer.demo_data(version=version)
 
@@ -946,17 +947,18 @@ process.stdout.write("ok");
         result = subprocess.run(command, capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         output = json.loads(result.stdout)
-        self.assertEqual(output["counts"]["pass"], 1)
+        self.assertEqual(output["counts"], {"pass": 2, "fail": 1, "insufficient": 1})
+        self.assertEqual(output["statistics_schema_version"], 3)
         self.assertEqual(output["tool_adherence"], {"total": 5, "pass": 3, "fail": 1, "unknown": 1, "incomplete_cases": 1, "inventory_complete": False, "rate": "60.0%"})
         self.assertNotIn("tool_usage", output)
-        self.assertEqual(renderer.load_json(dest / "manifest.json")["schema_version"], 3)
+        self.assertEqual(renderer.load_json(dest / "manifest.json")["schema_version"], 4)
         demo_manifest = renderer.load_json(dest / "manifest.json")
         demo_reports = {case["case_key"]: renderer.load_json(dest / "reports" / (case["case_key"] + ".json")) for case in demo_manifest["cases"]}
         expected_design = renderer.design_adherence_stats(demo_manifest, demo_reports)
         self.assertEqual(output["design_adherence"], dict(expected_design, rate=renderer.ratio(expected_design["pass"], expected_design["total"])))
         self.assertEqual(output["tool_adherence"], dict(renderer.tool_adherence_stats(demo_manifest, demo_reports), rate="60.0%"))
         self.assertIn("合成", (dest / "index.html").read_text())
-        for file in dest.rglob("*.html"):
+        for file in [dest / "index.html"] + list((dest / "cases").glob("*.html")):
             parser = Links()
             parser.feed(file.read_text())
             for link in parser.links:
@@ -966,7 +968,9 @@ process.stdout.write("ok");
         other = self.root / "demo-two"
         result = subprocess.run(command[:-1] + [str(other)], capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((dest / "index.html").read_bytes(), (other / "index.html").read_bytes())
+        # 冻结规范含本轮设计物理路径，不同目录哈希应不同；其余页面内容确定。
+        normalize = lambda path: re.sub(r'[0-9a-f]{64}', '<规范哈希>', path.read_text())
+        self.assertEqual(normalize(dest / "index.html"), normalize(other / "index.html"))
         self.assertEqual((dest / "cases/pass.html").read_bytes(), (other / "cases/pass.html").read_bytes())
         self.assertNotIn("innerHTML", (renderer.TEMPLATES / "controls.js").read_text())
 
