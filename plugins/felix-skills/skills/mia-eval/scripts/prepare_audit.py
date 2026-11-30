@@ -193,41 +193,92 @@ def citation_source(index, source):
     return matches[0] if matches else None
 
 
-def verify_report_citations(report, packet_index):
-    """校验 packet 已注册来源；未知来源不读取，以 unchecked 明示未覆盖。"""
+def citation_registry(packet_index, snapshot_path=None):
+    """仅增加已核验快照登记的来源；不会读取报告自报的任意绝对路径。"""
+    require(isinstance(packet_index, dict) and isinstance(packet_index.get("sources"), dict), "packet 缺 sources 对象")
+    index = dict(packet_index, sources=dict(packet_index["sources"]))
+    if snapshot_path is None:
+        return index
+    snapshot_path = physical_path(snapshot_path)
+    verify_spec_command(argparse.Namespace(spec=str(snapshot_path.with_name("audit-spec.json")), snapshot=str(snapshot_path)))
+    snapshot = parse_json(read_bytes(snapshot_path))
+    for entry in snapshot["files"]:
+        path = snapshot_path.parent / relative_resource(entry["path"], "snapshot.files.path")
+        if path.suffix not in (".json", ".md", ".txt"):
+            continue
+        key = "frozen:" + entry["path"]
+        require(key not in index["sources"], "冻结来源 ID 冲突: " + key)
+        index["sources"][key] = {"path": str(path), "sha256": entry["sha256"],
+                                  "format": "json" if path.suffix == ".json" else "text"}
+    return index
+
+
+def resolve_text_locator(value, locator):
+    """UTF-8文本行定位；显式空根兼容旧引用，分号/逗号分段，不猜自然语言。"""
+    require(isinstance(value, str) and isinstance(locator, str), "文本定位必须是字符串")
+    if locator == "" or locator.startswith("[") and parse_json(locator) == [""]:
+        return value
+    ranges = re.split(r"[;；,，]\s*", locator)
+    lines, parts = value.splitlines(), []
+    for item in ranges:
+        match = re.fullmatch(r"L([1-9][0-9]*)(?:-L?([1-9][0-9]*))?", item)
+        require(match is not None, "文本定位必须是 L1 或 L1-L3，以分号分隔多段")
+        require(len(match[1]) <= 12 and (match[2] is None or len(match[2]) <= 12), "文本行范围越界")
+        start, end = int(match[1]), int(match[2] or match[1])
+        require(1 <= start <= end <= len(lines), "文本行范围越界或倒置")
+        parts.append("\n".join(lines[start - 1:end]))
+    return "\n\n".join(parts)
+
+
+def verify_report_citations(report, packet_index, snapshot_path=None, evidence_ids=None, max_chars=None):
+    """校验注册 JSON/冻结文本定位；可返回显式有界片段，不证明 claim 或 excerpt 的语义。"""
     require(isinstance(report, dict) and isinstance(report.get("evidence_index"), list), "报告缺 evidence_index")
+    index = citation_registry(packet_index, snapshot_path)
+    selected = set(evidence_ids) if evidence_ids is not None else None
+    all_ids = [e.get("id") for e in report["evidence_index"] if isinstance(e, dict)]
+    require(len(all_ids) == len(set(all_ids)), "evidence_index ID 重复")
+    require(selected is None or selected.issubset(all_ids), "请求读取的 evidence ID 不存在")
+    require(max_chars is None or type(max_chars) is int and 1 <= max_chars <= 100000, "max-chars 须为1至100000")
     checked, unchecked, loaded = [], [], {}
     for evidence in report["evidence_index"]:
         require(isinstance(evidence, dict) and all(isinstance(evidence.get(k), str) for k in ("id", "source", "locator")),
                 "证据必须有 id/source/locator 字符串")
-        key = citation_source(packet_index, evidence["source"])
+        if selected is not None and evidence["id"] not in selected:
+            continue
+        key = citation_source(index, evidence["source"])
         if key is None:
             unchecked.append({"id": evidence["id"], "source": evidence["source"]})
             continue
+        descriptor = index["sources"][key]
         if key not in loaded:
-            descriptor = packet_index["sources"][key]
             body = read_bytes(descriptor["path"])
             require(sha256(body) == descriptor.get("sha256"), "证据来源哈希变化: " + key)
-            value = parse_json(body)
+            require(descriptor.get("format", "json") in ("json", "text"), "来源 format 不支持: " + key)
+            value = body.decode("utf-8") if descriptor.get("format") == "text" else parse_json(body)
             if "root_type" in descriptor:
                 require(json_type(value) == descriptor["root_type"], "证据来源根类型不一致: " + key)
             loaded[key] = value
         try:
-            value = resolve_locator(loaded[key], evidence["locator"])
+            is_text = descriptor.get("format") == "text"
+            value = resolve_text_locator(loaded[key], evidence["locator"]) if is_text else resolve_locator(loaded[key], evidence["locator"])
         except PrepareError as exc:
             raise PrepareError("证据 " + evidence["id"] + " 定位无效: " + str(exc)) from exc
-        checked.append({"id": evidence["id"], "source": key, "locator": locator_chain(evidence["locator"]),
-                        "source_sha256": packet_index["sources"][key]["sha256"],
-                        "value_sha256": value_hash(value), "type": json_type(value)})
-    return {"checked_count": len(checked), "checked": checked, "unchecked": unchecked,
-            "complete": not unchecked}
+        result = {"id": evidence["id"], "source": key,
+                  "locator": evidence["locator"] if is_text else locator_chain(evidence["locator"]),
+                  "source_sha256": descriptor["sha256"], "value_sha256": value_hash(value), "type": json_type(value)}
+        if max_chars is not None:
+            content = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, indent=2)
+            result.update(content=content[:max_chars], content_chars=len(content), truncated=len(content) > max_chars)
+        checked.append(result)
+    return {"checked_count": len(checked), "checked": checked, "unchecked": unchecked, "complete": not unchecked}
 
 
 def citations_command(args):
     require(sys.flags.isolated, "解析下载 JSON 必须使用 python -I")
     report = parse_json(read_bytes(args.report))
     index = parse_json(read_bytes(args.packet))
-    return verify_report_citations(report, index)
+    return verify_report_citations(report, index, getattr(args, "snapshot", None),
+                                   getattr(args, "evidence_id", None), getattr(args, "max_chars", None))
 
 
 def relative_resource(value, where):
@@ -472,6 +523,14 @@ def report_contract(renderer, source, audit_spec=None):
         "schema_version": manifest["schema_version"],
         "renderer": "skill/scripts/render_report.py",
         "example": "worker-report-example.json",
+        "presentation": {
+            "tabs": ["综合表现", "问题汇总", "案例列表"],
+            "hidden_case_axes": ["identity", "design", "tool_usage"],
+            "entry_command": "site",
+            "postprocess_html": False,
+            "dimension_detail_fields": ["案例", "判定", "测量值", "依据与缺口"],
+            "case_details": "第三Tab内嵌完整详情，案例链接切换并展开，独立详情页保留"
+        },
         "object_fields": objects,
         "enums": enums,
         "required_check_ids": sorted(renderer.required_checks(manifest)),
@@ -498,6 +557,7 @@ def report_contract(renderer, source, audit_spec=None):
             "tool_usage 检查归纳同一 calls：存在 fail 则 fail，无 fail 但 unknown 或库存不全则 unknown，完整且全 pass（含零调用）则 pass；内置检查及 motif_flow 发现决定整体分类，自定义 dimensions/custom_dimension 发现完全独立，不改变内置分类。",
             "outcome 仅 success/no_error/input_rejected/non_input_error/unknown，status 依次 pass/pass/fail/pass/unknown；仅 Agent 入参错误被 Tool 拒绝算错，业务语义归 design，非入参运行失败另记事实。",
             "业务调用判定读取 skill/references/tool-call-scoring.md；HTML 仅展示调用顺序、工具名、判定、原因，不展示调用敏感 ID 或证据原文。",
+            "默认整站由冻结render_report.py site直接生成；三Tab为综合表现、问题汇总、案例列表。业务维度主表可展开，内容只列逐例判定、测量值和依据；三个内置案例占比只保留机器统计；不编辑生成后HTML或另建view后处理。",
             "schema_version 与 manifest 一致；case_key 必须属于 manifest。身份未知用空字符串，不能认领目标身份。",
             "checks/evidence_index/findings 的 id 与 timeline 的正整数 step 各自唯一。",
             "evidence_refs 引用本报告 evidence_index；非 unknown 检查、confirmed 发现与已判定维度必须有引用；schema4 无 struggles 字段。",
@@ -1224,6 +1284,17 @@ def packet_command(args):
             "needs_debug_message_ids": index["needs_debug_message_ids"], "history_complete": index["history_complete"]}
 
 
+def run_setup_command(args):
+    """可信同级准备模块提供机械组装；不从来源/下载目录导入执行代码。"""
+    path = physical_path(Path(__file__).absolute().with_name("run_setup.py"))
+    module = ModuleType("mia_eval_run_setup")
+    module.__file__ = str(path)
+    exec(compile(read_bytes(path), str(path), "exec"), module.__dict__)
+    handler = {"inventory": module.inventory_command, "init-run": module.init_run_command,
+               "worker": module.worker_command}[args.command]
+    return handler(args, globals())
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -1240,13 +1311,37 @@ def main(argv=None):
     citations = commands.add_parser("verify-citations", help="核验报告中 packet 已注册来源的哈希与 JSON Pointer")
     citations.add_argument("--packet", required=True, help="packet 的 index.json 物理绝对路径")
     citations.add_argument("--report", required=True)
+    citations.add_argument("--snapshot", help="显式登记已核验冻结JSON/文本来源；未知来源仍unchecked")
+    read_evidence = commands.add_parser("read-evidence", help="从已注册引用读取有界原片段，不执行证据或认定结论")
+    read_evidence.add_argument("--packet", required=True)
+    read_evidence.add_argument("--report", required=True)
+    read_evidence.add_argument("--snapshot")
+    read_evidence.add_argument("--evidence-id", action="append", required=True)
+    read_evidence.add_argument("--max-chars", type=int, default=4000)
     verify_spec = commands.add_parser("verify-spec", help="派发和汇总前核验规范及全部冻结资源")
     verify_spec.add_argument("--spec", required=True, help="runtime/audit-spec.json 物理绝对路径")
     verify_spec.add_argument("--snapshot", required=True, help="同级 runtime/snapshot.json 物理绝对路径")
+    inventory = commands.add_parser("inventory", help="从已有官方响应及显式选择生成私有素材清单")
+    inventory.add_argument("--task", required=True)
+    inventory.add_argument("--records", action="append", required=True)
+    inventory.add_argument("--selection", required=True)
+    inventory.add_argument("--agent")
+    inventory.add_argument("--skill", action="append", default=[])
+    inventory.add_argument("--out", required=True)
+    init_run = commands.add_parser("init-run", help="冻结后按显式证据映射初始化manifest、brief和packet")
+    init_run.add_argument("--run-dir", required=True)
+    init_run.add_argument("--inventory", required=True)
+    init_run.add_argument("--metadata", required=True)
+    init_run.add_argument("--evidence-map", required=True)
+    worker = commands.add_parser("worker", help="生成任务指针与全unknown骨架，不启动模型")
+    worker.add_argument("--manifest", required=True)
+    worker.add_argument("--case-key", required=True)
+    worker.add_argument("--out-dir", required=True)
     args = parser.parse_args(argv)
     try:
         result = {"freeze": freeze_command, "packet": packet_command, "verify-citations": citations_command,
-                  "verify-spec": verify_spec_command}[args.command](args)
+                  "verify-spec": verify_spec_command, "read-evidence": citations_command,
+                  "inventory": run_setup_command, "init-run": run_setup_command, "worker": run_setup_command}[args.command](args)
         print(json.dumps(result, ensure_ascii=False, sort_keys=True))
         return 0
     except (ValueError, OSError, UnicodeError, RecursionError) as exc:

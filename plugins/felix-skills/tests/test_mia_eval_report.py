@@ -69,7 +69,7 @@ class ReportTests(unittest.TestCase):
         self.assertNotIn("顺畅通过率=", summary)
         self.assertEqual(result["smooth_rate"], "25.0%")
         self.assertEqual(result["statistics_schema_version"], 2)
-        self.assertEqual(summary.count('<th scope="col">已列调用数</th>'), 1)
+        self.assertNotIn('<th scope="col">已列调用数</th>', summary)
         self.assertIn("涉及 1 个 case", summary)
         for file in (self.root / "output").rglob("*.html"):
             links = Links()
@@ -157,8 +157,10 @@ class ReportTests(unittest.TestCase):
                 positions = [page.index('class="evaluation-link"'), page.index('id="metadata-details"'),
                              page.index('aria-labelledby="rate-heading"'), page.index('aria-labelledby="issues-heading"')]
                 self.assertEqual(positions, sorted(positions))
-                for removed in ("cases-heading", "工具调用正确性", "各项按自身判定", "计算方式：正确实际调用数", 'scope="col">调用统计', "设计遵循率计算方式"):
-                    self.assertNotIn(removed, page)
+                overview = page.split('<div id="overview"', 1)[1].split('<div id="issues"', 1)[0]
+                for removed in ("工具调用正确性", "各项按自身判定", "计算方式：正确实际调用数", 'scope="col">调用统计', "设计遵循率计算方式"):
+                    self.assertNotIn(removed, overview)
+                self.assertIn('id="cases-heading"', page)
 
     def test_summary_omits_limitations_section_but_case_keeps_it(self):
         for version in (1, 2, 3):
@@ -169,7 +171,9 @@ class ReportTests(unittest.TestCase):
                 summary = renderer.render_summary(manifest, reports, synthesis, set())
                 self.assertNotIn("证据缺口与限制", summary)
                 self.assertNotIn("gaps-heading", summary)
-                self.assertNotIn("仅详情展示的限制说明", summary)
+                overview = summary.split('<div id="overview"', 1)[1].split('<div id="issues"', 1)[0]
+                self.assertNotIn("仅详情展示的限制说明", overview)
+                self.assertIn("仅详情展示的限制说明", summary.split('<div id="cases"', 1)[1])
                 self.assertIn("证据不足", summary)
                 self.assertNotIn("判定依据 / 缺口", summary)
                 detail = renderer.render_case(manifest, report)
@@ -589,7 +593,8 @@ class ReportTests(unittest.TestCase):
         page = renderer.render_summary(manifest, reports, synthesis, set())
         self.assertIn('工具遵循率<span id="tool-drilldown-label">展开 ▾</span></button></td><td>9 / 10</td><td>90.0%', page)
         self.assertNotIn("50.0%", page)
-        self.assertNotIn("按调用总数加权，不取案例平均", page)
+        overview = page.split('<div id="overview"', 1)[1].split('<div id="issues"', 1)[0]
+        self.assertNotIn("按调用总数加权，不取案例平均", overview)
         checks_total = sum(len(report["checks"]) for report in reports.values())
         self.assertIn("设计遵循率</td><td>" + str(checks_total) + " / " + str(checks_total), page)
         for axis in ("设计遵循通过案例占比", "流程完成率", "结束时机正确率"):
@@ -661,7 +666,8 @@ class ReportTests(unittest.TestCase):
         metadata = page.split('<div class="metadata-body">', 1)[1].split('</details>', 1)[0]
         self.assertIn("只能声称已知调用正确占比", metadata)
         self.assertIn("未知总量不补写", metadata)
-        self.assertNotIn("工具遵循率=", page)
+        overview = page.split('<div id="overview"', 1)[1].split('<div id="issues"', 1)[0]
+        self.assertNotIn("工具遵循率=", overview)
         self.assertNotIn("2/21", page)
         self.assertIn("调用清单不完整", renderer.render_case(manifest, report))
         usage = renderer.tool_usage_stats(manifest, {"fail": reports["fail"]})
@@ -831,7 +837,8 @@ class ReportTests(unittest.TestCase):
         self.assertIn("设计遵循率</td><td>" + str(expected_total - 2) + " / " + str(expected_total), page)
         self.assertIn('工具遵循率<span id="tool-drilldown-label">展开 ▾</span></button></td><td>9 / 10</td><td>90.0%', page)
         self.assertNotIn("所有选定案例的 checks 中状态为 pass 的条数 / 所有选定案例的 checks 总条数", page)
-        self.assertNotIn("工具使用案例检查</td><td>", page)
+        overview = page.split('<div id="overview"', 1)[1].split('<div id="issues"', 1)[0]
+        self.assertNotIn("工具使用案例检查</td><td>", overview)
         self.assertIn("工具使用案例检查", renderer.render_case(manifest, reports["pass"]))
 
     def test_summary_native_metric_order_and_collapsed_controls(self):
@@ -845,8 +852,9 @@ class ReportTests(unittest.TestCase):
         self.assertIn('type="button" aria-expanded="false" aria-controls="tool-drilldown-row"', page)
         self.assertIn('<tr id="tool-drilldown-row" hidden><td colspan="5">', page)
         self.assertIn('<details id="metadata-details" class="metadata-details">', page)
-        self.assertEqual(page.count('<th scope="col">工具名</th>'), 1)
-        self.assertEqual(page.count('<th scope="col">调用清单</th>'), 1)
+        overview = page.split('<div id="overview"', 1)[1].split('<div id="issues"', 1)[0]
+        self.assertEqual(overview.count('<th scope="col">工具名</th>'), 1)
+        self.assertNotIn('<th scope="col">调用清单</th>', page)
         for label in ("工具名", "调用总数", "正确", "错误", "无法判断", "使用正确率"):
             self.assertIn('<th scope="col">' + label + '</th>', page)
         detail = renderer.render_case(manifest, reports["pass"])

@@ -26,7 +26,10 @@ git -C <REPO_ROOT> diff --check
 | 冻结 | 技能、原文scope、设计源与spec固定hash，显式spec路径/hash分派；verify-spec核验全部冻结hash，改源/改spec/符号链接/污染拒绝 |
 | report/manifest v4 | 完整audit_spec/hash与固定target；报告audit_spec_sha256、packet_index绝对路径、dimensions、calls.outcome、findings.scope/dimension_id严格；新报告无旧恢复字段 |
 | 全注册项 | 每份报告checks/dimensions恰好覆盖全部注册ID，未知/重复/缺项拒绝；条件standard未触发按实际依据判断，不凑动作 |
-| packet一致性 | case必传packet，v4 case/summary必传audit-spec；核验精确调用集合/顺序、必要消息、hash及可解析引用，summary逐例验JSON而非只信HTML |
+| packet一致性 | case必传packet，v4 case/summary/site必传audit-spec；核验精确调用集合/顺序、必要消息、hash及可解析引用，summary/site逐例验JSON而非只信HTML |
+| 纯校验与片段 | validate不调用render/save、不创建页面；合法业务fail退出0，错误hash/调用/引用退出2；snapshot注册JSON及UTF-8文本，行范围和有界片段明确，unchecked不冒充已验证 |
+| 准备与骨架 | inventory按显式选择和官方响应拆分；init-run核对冻结target、生成真实manifest/brief/packet；worker骨架全unknown/null、真实调用键完整，放独立准备目录，不作为已审计报告 |
+| 一次交付 | 冻结site入口一次输出三Tab汇总、全部详情、statistics.json和render-manifest.json；全例预检失败不写目录；不依赖已有HTML、不生成view后处理，原JSON/证据不变；缺报告保留占位与分母 |
 | Workflow包 | 既有source+实际cycles-pointer，不猜外层路径；message_ids/messages为空，session_id/exec_cycle/node_id原生键；tool-map确认范围，缺map或内部trace不可读库存false，--complete只确认必要轮次分页；重复节点原文保留ambiguous且完整false，不造ID |
 | 占位 | 缺报告仍有可打开页面与案例分母，不伪造真实checks数；重复/额外case或非法JSON拒绝 |
 | 历史 | v1–3保持原号、原判定与statistics_schema_version=2（统计版本2）；v4为statistics_schema_version=3（统计版本3）；重渲染不自动迁移或把旧判定冒充新审计 |
@@ -73,6 +76,6 @@ git -C <REPO_ROOT> diff --check
 
 ## 页面
 
-确认标题与主题切换、独立MIA链接、默认折叠元信息、综合表现分类数量、设计首行、工具折叠逐工具、自定义独立区和全case调用完整性表；问题有环节、具体行为、每例经过与详情链接，无建议。详情保留检查/维度/调用/时间线/覆盖限制，全部返回链接可用。
+确认三个Tab为综合表现、问题汇总、案例列表，默认只显示综合表现。第一Tab保留独立MIA链接、折叠元信息、分类数量，不单列调用清单完整性区块；完整性仍保留校验、私有统计和案例覆盖限制；总指标与业务维度在同一表，设计首行，全部可展开。业务维度展开只列逐例判定/测量值/依据，不重复名称和标准；三个案例占比仅保留机器统计。第二Tab问题含原要求、实际动作、影响和每例经过；第三Tab逐例展开完整检查/维度/调用/时间线/覆盖限制，缺报告仍占位。案例链接切Tab并展开，独立详情链接保留，无内部身份、建议或验证办法。
 
-浏览器可用时一次桌面/手机、浅暗主题检查并实测两处折叠；手机16px侧边距，只有表格/代码容器横向滚动。缺浏览器说明未执行。离线测试不验证真实MIA权限、当前API结构、宿主实际容量或worker模型质量，报告清楚区分本地回归、引用校验、离线重渲染与真实审计。
+浏览器可用时一次桌面/手机、浅暗主题检查，实测Tab切换、键盘导航、指标折叠及案例跳转；手机16px侧边距，只有表格/代码容器横向滚动。缺浏览器说明未执行。离线测试不验证真实MIA权限、当前API结构、宿主实际容量或worker模型质量，报告清楚区分本地回归、引用校验、离线重渲染与真实审计。

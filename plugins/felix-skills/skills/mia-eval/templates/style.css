@@ -1,4 +1,4 @@
-/* 汇总阅读顺序：独立评测链接 → 折叠元信息 → 综合表现与工具下钻 → 问题汇总。 */
+/* 三Tab分离综合表现、问题汇总与Case详情；业务维度在主表按行展开。 */
 :root {
   --bg: #f3f6f8; --surface: #ffffff; --fg: #182b39;
   --muted: #465d6d; --line: #c6d0d8; --accent: #185a7b;
@@ -73,5 +73,40 @@ li { margin-block: .35rem; }
 .metadata-details[open] .metadata-collapsed { display: none; }
 .metadata-details[open] .metadata-expanded { display: inline; }
 .metadata-body { padding: 0 1rem 1rem; min-width: 0; }
-@media (max-width: 30rem) { body { padding-block: 1rem; } th, td { padding: .6rem; } }
+.report-tabs { border-bottom: 1px solid var(--line); gap: .25rem; }
+.report-tabs button { font: 600 .95rem/1.5 var(--font-body); color: var(--muted); border: 0; border-bottom: 3px solid transparent; background: none; padding: .75rem 1rem; cursor: pointer; }
+.report-tabs button[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); }
+.report-panel { min-width: 0; }
+#audit-metrics-table .metric-row > th { background: transparent; font-weight: 500; min-width: 14rem; }
+#audit-metrics-table .metric-row > td { white-space: nowrap; min-width: 5.25rem; }
+#audit-metrics-table .metric-drilldown { width: 100%; gap: .4rem .7rem; }
+.metric-drilldown .metric-name { color: var(--fg); font-size: .95rem; white-space: normal; }
+.metric-toggle-label { color: var(--accent); margin-left: auto; }
+.metric-note { color: var(--muted); font-size: .85rem; }
+.metric-section-row th { padding-block: 1rem; font-weight: 600; }
+.metric-section-row span { display: block; color: var(--muted); font-size: .85rem; font-weight: 400; }
+.metric-detail-row > td { padding: 1rem; background: var(--surface); white-space: normal; }
+.metric-detail { min-width: 0; }
+.metric-detail .table-scroll { margin-block: 0; }
+.case-detail { margin-block: 1rem; border: 1px solid var(--line); background: var(--surface); min-width: 0; }
+.case-detail > summary { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; cursor: pointer; padding: 1rem; font-weight: 600; }
+.case-detail .case-body { padding: 0 1rem 1rem; min-width: 0; }
+.case-detail .case-body section { padding-block: 1rem; }
+@media (max-width: 30rem) {
+  body { padding-block: 1rem; }
+  th, td { padding: .6rem; }
+  .report-tabs button { padding-inline: .65rem; }
+  #audit-metrics-table, #audit-metrics-table > tbody { display: block; }
+  #audit-metrics-table > thead { display: none; }
+  .table-scroll:has(> #audit-metrics-table) { overflow-x: visible; }
+  #audit-metrics-table .metric-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; border-bottom: 1px solid var(--line); }
+  #audit-metrics-table .metric-row > th { grid-column: 1 / -1; min-width: 0; border-bottom: 0; }
+  #audit-metrics-table .metric-row > td { min-width: 0; padding-top: 0; border-bottom: 0; }
+  #audit-metrics-table .metric-row > td:nth-child(2)::before { content: "通过 / 全部："; color: var(--muted); font-size: .8rem; }
+  #audit-metrics-table .metric-row > td:nth-child(3)::before { content: "率 / 测量值："; color: var(--muted); font-size: .8rem; }
+  #audit-metrics-table .metric-row > td:nth-child(n + 4) { display: none; }
+  .metric-detail-row:not([hidden]), .metric-detail-row > td, .metric-section-row, .metric-section-row > th { display: block; min-width: 0; }
+  .metric-detail-row > td { padding: .75rem; }
+  .case-detail .case-body { padding-inline: .75rem; }
+}
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }

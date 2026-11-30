@@ -69,7 +69,9 @@ class DispatchContractTests(unittest.TestCase):
         case_command = next(line for line in text.splitlines() if "render_report.py" in line and ' case ' in line)
         self.assertIn("--packet", case_command)
         self.assertIn("--audit-spec", case_command)
-        self.assertIn("--audit-spec", text.split('render_report.py" summary', 1)[1])
+        self.assertIn("--audit-spec", text.split('render_report.py" site', 1)[1])
+        self.assertIn("review-pages/cases", text)
+        self.assertIn("无需复制或后处理HTML", text)
 
     def test_scoring_is_only_input_rejection_not_business_semantics(self):
         text = document("references/tool-call-scoring.md")

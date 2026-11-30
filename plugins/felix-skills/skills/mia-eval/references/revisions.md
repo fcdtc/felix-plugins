@@ -5,7 +5,7 @@
 ## 纯重渲染
 
 1. 固定用户指定的源 manifest、报告、synthesis 和目标模板版本；核对维护源码，不用历史冻结副本覆盖维护源。
-2. 保持源 schema_version、audit_spec/hash、checks、calls、dimensions、findings、verdict 与证据字节不变。新建独立私有输出目录，用同一正式 renderer 重建全部详情/汇总；v4 带原冻结 --audit-spec，每例使用原 packet。旧页与冻结快照保持原样。
+2. 保持源 schema_version、audit_spec/hash、checks、calls、dimensions、findings、verdict 与证据字节不变。用指定维护版本的 `render_report.py site` 一次重建独立私有新目录的全部详情/汇总；v4 带原冻结 --audit-spec，脚本自动使用每例 packet。旧页与冻结快照保持原样；不通过编辑成品 HTML 修展示。
 3. 按源报告版本复算相同统计：v4 statistics_schema_version=3；历史 v1–3 仍原统计版本2和原判定口径。工具无调用判定时保持null，不从checks补calls，不把旧业务语义fail转换为新入参口径。
 4. 标明源报告、脚本/模板hash、新路径与未执行项，交付称离线重渲染，不称新审计或效果提升。
 

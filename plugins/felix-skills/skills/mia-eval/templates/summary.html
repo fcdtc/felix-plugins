@@ -15,6 +15,12 @@
 <h1>{{TITLE}}</h1>
 <nav aria-label="外观"><label for="theme-choice">主题</label><select id="theme-choice"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></nav>
 </header>
+<nav class="report-tabs" role="tablist" aria-label="报告内容">
+<button id="tab-overview" role="tab" type="button" aria-selected="true" aria-controls="overview">综合表现</button>
+<button id="tab-issues" role="tab" type="button" aria-selected="false" aria-controls="issues" tabindex="-1">问题汇总</button>
+<button id="tab-cases" role="tab" type="button" aria-selected="false" aria-controls="cases" tabindex="-1">案例列表</button>
+</nav>
+<div id="overview" class="report-panel" role="tabpanel" aria-labelledby="tab-overview">
 <section aria-label="评测链接与元信息">
 <p class="evaluation-link">评测 MIA 链接：{{TASK_LINK}}</p>
 <details id="metadata-details" class="metadata-details">
@@ -23,7 +29,13 @@
 </details>
 </section>
 <section aria-labelledby="rate-heading"><h2 id="rate-heading" class="rate">综合表现</h2>{{STATS}}</section>
+</div>
+<div id="issues" class="report-panel" role="tabpanel" aria-labelledby="tab-issues" hidden>
 <section aria-labelledby="issues-heading"><h2 id="issues-heading">问题汇总</h2>{{ISSUES}}</section>
+</div>
+<div id="cases" class="report-panel" role="tabpanel" aria-labelledby="tab-cases" hidden>
+<section aria-labelledby="cases-heading"><h2 id="cases-heading">案例列表</h2>{{CASES}}</section>
+</div>
 <footer>此文件可离线直接打开；无外部资源请求。真实评测内容默认私有，不自动发布。</footer>
 </main>
 <script>{{SCRIPT}}</script>

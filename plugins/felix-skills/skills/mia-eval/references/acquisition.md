@@ -33,7 +33,7 @@ Workflow 只查询固定 Graph 与既有 debug-result，不调用 debug-submit/e
 4. 固定设计只取一次：Agent/System/User、Skill正文及必要references、Tool可见Prompt/Schema；或Workflow Graph节点、边、映射、节点契约与snapshot。保存原字节及SHA-256，从规则写baseline/design-summary.json并逐条引用，登记audit_spec.design_sources。Skill正文优先实际skill_read/skill_read_file回包，固定组件不由当前草稿替代。默认不展开Tool后端实现判断Mock；可见契约歧义按需只读，内部实现背景不变成Agent行为失败。用户关注点需要可执行标准时按[自定义维度](dimensions.md)编译并完成必要确认后再分派。
 5. 各worker按已知Session读取history，通过权威message_id关联本case全部轮次。先用下面的 `packet` 生成字段覆盖索引；history 已包含完整身份、Prompt、调用、终态及 usage 时直接复用。仅对 `needs_debug_message_ids` 指出的缺项调用官方debug，再用新派生目录合并；不无条件重复获取已在history中的debug。历史多页按当前help支持的游标取全必要前文，has_more未清零保留partial。
 
-完成每一步都检查平台status_info/错误，而不只检查CLI退出码。取证失败与业务失败分开记录。
+完成每一步都检查平台status_info/错误，而不只检查CLI退出码。取证失败与业务失败分开记录。官方响应已取得后，使用[准备入口](run-setup.md)的 `inventory` 固化拆分与固定资源导航；遇到不支持结构先明确字段缺口，不以临时重写整套解析绕过。
 
 ## 单例精简资料包
 
@@ -63,7 +63,7 @@ python3 -I -B "$FROZEN_SKILL_ROOT/scripts/prepare_audit.py" verify-citations \
   --report "$RUN_DIR/reports/<case_key>.json"
 ```
 
-该校验解析已注册 history/debug/input 的 `evidence_index.source+locator`，不只是核对 evidence_id 存在。未注册的固定基线或其他来源返回 unchecked，主线程仍需定点读原引用，不将其当作已验证；源哈希变化、错误根类型或不可解析 Pointer 应修正报告/源登记，不改原输入来配错定位。
+该校验解析已注册 history/debug/input 的 `evidence_index.source+locator`，不只是核对 evidence_id 存在。传 `--snapshot "$RUN_DIR/runtime/snapshot.json"` 时，先验证冻结快照，再登记其中JSON与UTF-8文本；文本locator为1起算的 `L1`、`L1-L3`，多段用分号隔开；旧引用的逗号分段及空字符串／`[""]`文本根保持兼容。CRLF/LF按逻辑行定位，越界、倒置、坏编码或哈希变化拒绝。其他未注册来源返回unchecked，不读取报告自行给出的任意路径。引用片段可用 `read-evidence --packet ... --report ... --snapshot ... --evidence-id <ID> --max-chars 4000` 获取，截断显式标记。可解析与hash一致不证明excerpt或业务claim正确，重要问题仍做语义复核。
 
 **完成条件：** 本例完整输入、全部真实轮次调用与终态可定位；引用根类型和源哈希已核对，已注册定位可解析，未注册引用明确未校验。thinking缺失不要求重复debug，必要字段未知不因精简变pass。主线程读索引和定点片段，不批量展开全量history/debug。
 

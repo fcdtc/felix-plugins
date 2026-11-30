@@ -3,6 +3,7 @@
 import argparse
 import copy
 import html
+import hashlib
 import importlib.util
 import ipaddress
 import json
@@ -488,7 +489,8 @@ def page(name, slots):
 
 def metadata(manifest):
     target = manifest["target"]
-    rows = [(esc("生成时间"), esc(manifest["generated_at"])), (esc("目标 motif / agent / version"), esc(" / ".join(target.values())))]
+    target_row = ("固定被测版本", target["version"] or "未知") if current(manifest) else ("目标 motif / agent / version", " / ".join(target.values()))
+    rows = [(esc("生成时间"), esc(manifest["generated_at"])), (esc(target_row[0]), esc(target_row[1]))]
     rows.append(("样本清单范围", esc(manifest["scope_note"])))
     if agent_flow(manifest):
         audit = manifest["audit_scope"]
@@ -501,7 +503,7 @@ def metadata(manifest):
         rows.append(("审计口径", "历史schema v1原口径；未按Agent流程新标准重新审计"))
     if current(manifest):
         rows.append(("当前口径", "报告 v4 / 统计 v3；四项默认审计，自定义维度独立统计；工具只按入参拒绝判错"))
-        rows.append(("统一规范 SHA-256", esc(manifest["audit_spec_sha256"])))
+        rows.append(("固定规范", "已核验；原文与 SHA-256 保留在私有JSON。"))
     scope = "完整清单；统计分母为 manifest 中全部样本。" if manifest["scope_complete"] else "部分清单，仅对已取得样本统计；不代表全任务覆盖。"
     return '<p class="notice">' + esc(scope) + '</p>' + table(["元信息", "值"], rows)
 
@@ -589,9 +591,10 @@ def render_dimensions(manifest, report):
     return '<section><h2>自定义评测维度</h2>' + (table(["维度", "评测标准", "判定", "测量值", "依据与缺口"], rows) if rows else paragraph("本轮未添加自定义维度。")) + '</section>'
 
 
-def render_case(manifest, report):
+def case_slots(manifest, report):
     status, reasons = assess(manifest, report)
-    ident = table(["身份字段", "目标", "实际运行"], [(esc(k), esc(manifest["target"][k]), esc(v or "未知")) for k, v in report["identity"].items()])
+    ident = (paragraph("固定被测版本：" + (manifest["target"]["version"] or "未知") + "；内部标识保留在私有JSON。") if current(manifest) else
+             table(["身份字段", "目标", "实际运行"], [(esc(k), esc(manifest["target"][k]), esc(v or "未知")) for k, v in report["identity"].items()]))
     verdict_labels = {"design": "设计遵循", "execution": "流程完成"}
     verdict = table(["判定轴", "判定"], [(esc(verdict_labels.get(k, k) if current(manifest) else k), esc(DIMENSION_STATUS_LABELS.get(v, v) if current(manifest) else v)) for k, v in report["verdict"].items()])
     scope = manifest["audit_scope"] if agent_flow(manifest) else None
@@ -609,7 +612,21 @@ def render_case(manifest, report):
     coverage = paragraph("覆盖：baseline=" + report["coverage"]["baseline"] + "；trace=" + report["coverage"]["trace"] + "；thinking=" + report["coverage"]["thinking"] + "。思考缺失本身不阻断通过，顺畅度必须有调用轨迹支持。")
     if current(manifest):
         coverage = paragraph("覆盖：baseline=" + report["coverage"]["baseline"] + "；trace=" + report["coverage"]["trace"] + "；thinking=" + report["coverage"]["thinking"] + "。思考缺失本身不阻断通过。")
-    return page("case.html", dict(TITLE=esc(report["title"]), KEY=esc(report["case_key"]), SUMMARY=paragraph(report["summary"]), IDENTITY=ident, CONTEXT=context, CHECKS=checks, CALL_REVIEW=render_call_review(manifest, report), DIMENSIONS=render_dimensions(manifest, report), TIMELINE=timeline, STRUGGLES=struggles, ADVICE=advice, METRICS=metrics, LIMITATIONS=coverage + listing(report["limitations"])))
+    finding_content = ""
+    for finding in sorted(report["findings"], key=lambda item: (item["severity"], item["id"])):
+        finding_content += ('<article><h3>' + esc(finding["severity"] + " · " + finding["claim"]) + '</h3>' +
+                            paragraph("层级：" + finding["layer"]) + paragraph("原要求：" + finding["expected"]) +
+                            paragraph("实际动作：" + finding["observed"]) + paragraph("影响：" + finding["impact"]) + '</article>')
+    findings = '<section><h2>本例问题与平台边界</h2>' + (finding_content or paragraph("未发现本次范围内的问题。")) + '</section>'
+    advisory = findings if current(manifest) else '<section><h2>修改建议与回归验证</h2>' + advice + '</section>'
+    return dict(TITLE=esc(report["title"]), KEY=esc(report["case_key"]), SUMMARY=paragraph(report["summary"]),
+                IDENTITY=ident, CONTEXT=context, CHECKS=checks, CALL_REVIEW=render_call_review(manifest, report),
+                DIMENSIONS=render_dimensions(manifest, report), TIMELINE=timeline, STRUGGLES=struggles,
+                ADVICE=advisory, METRICS=metrics, LIMITATIONS=coverage + listing(report["limitations"]))
+
+
+def render_case(manifest, report):
+    return page("case.html", case_slots(manifest, report))
 
 
 def placeholder(manifest, case, reasons, report=None):
@@ -729,24 +746,43 @@ def dimension_statistics(manifest, reports):
     return result
 
 
-def render_dimension_summary(statistics):
+def summary_case_link(case, label=None):
+    return ('<a href="cases/' + esc(case["case_key"]) + '.html" data-open-case="case-panel-' +
+            str(case["ordinal"]) + '">' + esc(case["title"] if label is None else label) + '</a>')
+
+
+def metric_detail_row(key, label, values, detail):
+    target = "metric-detail-" + key
+    button = ('<button id="metric-toggle-' + esc(key) + '" class="metric-drilldown" type="button" '
+              'aria-expanded="false" aria-controls="' + esc(target) + '" data-metric-target="' + esc(target) + '">'
+              '<span class="metric-name">' + esc(label) + '</span><span class="metric-toggle-label">展开 ▾</span></button>')
+    row = '<tr class="metric-row"><th scope="row">' + button + '</th>' + ''.join('<td>' + esc(v) + '</td>' for v in values) + '</tr>'
+    return row + '<tr id="' + esc(target) + '" class="metric-detail-row" hidden><td colspan="6"><div class="metric-detail">' + detail + '</div></td></tr>'
+
+
+def render_dimension_summary(statistics, manifest):
     dimensions = statistics.get("dimensions", [])
     if not dimensions:
         return ""
-    content = '<section><h2>按自定义维度汇总</h2>'
+    cases = {case["case_key"]: case for case in manifest["cases"]}
+    rows = '<tr class="metric-section-row"><th colspan="6" scope="colgroup">业务审核维度<span>每项独立统计，展开查看逐例结果与依据</span></th></tr>'
     for dimension in dimensions:
         counts = dimension["counts"]
-        content += '<h3>' + esc(dimension["name"]) + '</h3>' + paragraph(dimension["standard"])
-        content += paragraph("适用条件：" + dimension["applicability"])
-        content += table(["全部 case", "适用 case", "通过", "失败", "无法判断", "不适用", "已测量"],
-                         [(str(dimension["total"]), str(dimension["applicable"]), str(counts["pass"]), str(counts["fail"]), str(counts["unknown"]), str(counts["not_applicable"]), str(counts["measured"]))])
+        detail = table(["案例", "判定", "测量值", "依据与缺口"],
+                       [(summary_case_link(cases[c["case_key"]]), esc(DIMENSION_STATUS_LABELS[c["status"]]),
+                         esc("—" if c["value"] is None else json.dumps(c["value"], ensure_ascii=False)), esc(c["reason"]))
+                        for c in dimension["cases"]])
         if dimension["kind"] == "binary":
-            content += paragraph("通过率：" + dimension["rate"])
+            values = (str(counts["pass"]) + " / " + str(dimension["applicable"]), dimension["rate"],
+                      counts["fail"], counts["unknown"], counts["not_applicable"])
         else:
-            content += paragraph("独立测量汇总（不转换为通过率）：" + json.dumps(dimension["measurement"], ensure_ascii=False))
-        content += table(["Case", "判定", "结果", "依据与缺口"],
-                         [('<a href="cases/' + c["case_key"] + '.html">' + esc(c["case_key"]) + '</a>', esc(DIMENSION_STATUS_LABELS[c["status"]]), esc("—" if c["value"] is None else json.dumps(c["value"], ensure_ascii=False)), esc(c["reason"])) for c in dimension["cases"]])
-    return content + '</section>'
+            measurement = dimension["measurement"]
+            value = measurement["rate"] if dimension["kind"] == "ratio" else "均值 " + fmt(measurement["mean"])
+            values = ("已测量 " + str(counts["measured"]) + " / " + str(dimension["applicable"]), value,
+                      "—", counts["unknown"], counts["not_applicable"])
+            detail = paragraph("独立测量汇总：" + json.dumps(measurement, ensure_ascii=False)) + detail
+        rows += metric_detail_row("dimension-" + dimension["id"], dimension["name"], values, detail)
+    return rows
 
 
 def metric_cells(label, metric):
@@ -754,7 +790,40 @@ def metric_cells(label, metric):
             str(metric["fail"]), str(metric["unknown"]))
 
 
-def render_metrics(statistics):
+def render_current_metrics(statistics, manifest, reports):
+    counts = statistics["counts"]
+    cards = '<div class="stats">' + ''.join('<div class="stat"><span>' + label + '</span><strong>' + str(value) + '</strong></div>'
+            for label, value in (("全部案例", statistics["total"]), ("通过", counts["pass"]),
+                                 ("不通过", counts["fail"]), ("证据不足", counts["insufficient"]))) + '</div>'
+
+    def check_details(check_id=None):
+        rows = []
+        for case in manifest["cases"]:
+            report = reports.get(case["case_key"])
+            if report:
+                rows.extend((summary_case_link(case), esc(c["expected"]), esc(c["observed"]), esc(DIMENSION_STATUS_LABELS[c["status"]]))
+                            for c in report["checks"] if check_id is None or c["id"] == check_id)
+        return table(["案例", "原要求", "实际动作与结果", "判定"], rows) if rows else paragraph("缺少本轮可核验检查。")
+
+    design = statistics["design_adherence"]
+    label = "设计遵循率" if design["checks_complete"] else "已知检查通过占比（非完整设计遵循率）"
+    rows = metric_detail_row("design", label, metric_cells("", design)[1:] + ("—",), check_details())
+    execution = statistics["case_axes"]["execution"]
+    rows += metric_detail_row("execution", "流程完成率", metric_cells("", execution)[1:] + ("—",), check_details("execution"))
+    tools = statistics["tool_adherence"]
+    label = "工具使用正确率" if tools["inventory_complete"] else "已知调用正确率"
+    breakdown = table(["工具名", "调用总数" if tools["inventory_complete"] else "已知调用数（下限）", "正确", "错误", "无法判断", "使用正确率"],
+                      [(esc(t["tool_name"]), str(t["total"]), str(t["pass"]), str(t["fail"]), str(t["unknown"]), t["rate"])
+                       for t in statistics["tool_adherence_by_tool"]])
+    rows += metric_detail_row("tools", label, metric_cells("", tools)[1:] + ("—",), breakdown)
+    rows += render_dimension_summary(statistics, manifest)
+    return cards + paragraph("点击指标展开详情；业务维度各自独立，不混入设计检查或工具调用分母，不合成总分。") + table_markup(
+        ["分项指标", "通过 / 全部", "通过率 / 测量值", "失败", "无法判断", "不适用"], rows, ' id="audit-metrics-table"')
+
+
+def render_metrics(statistics, manifest=None, reports=None):
+    if statistics["statistics_schema_version"] == 3:
+        return render_current_metrics(statistics, manifest, reports)
     counts, total = statistics["counts"], statistics["total"]
     cards = (("全部案例", total), ("通过", counts["pass"]), ("不通过", counts["fail"]), ("证据不足", counts["insufficient"])) if statistics["statistics_schema_version"] == 3 else (
         ("全部案例", total), ("顺畅通过", counts["pass"]), ("不通过", counts["fail"]),
@@ -787,6 +856,27 @@ def render_metrics(statistics):
     return content + table_markup(["分项指标", "通过 / 全部", "率", "失败", "无法判断" if statistics["statistics_schema_version"] == 3 else "unknown"], rows)
 
 
+def render_case_tab(manifest, reports):
+    content = ""
+    for case in sorted(manifest["cases"], key=lambda item: item["ordinal"]):
+        report = reports.get(case["case_key"])
+        if report:
+            status, _ = assess(manifest, report)
+            slots = case_slots(manifest, report)
+            slots.pop("TITLE")
+            slots.pop("KEY")
+            if not current(manifest):
+                slots["ADVICE"] = ""
+            body = '<p><a href="cases/' + esc(case["case_key"]) + '.html">打开独立详情</a></p>' + render_template("case-body.html", slots)
+        else:
+            status = "insufficient"
+            body = paragraph("缺少本例独立报告；案例仍保留在样本分母中。") + '<a href="cases/' + esc(case["case_key"]) + '.html">打开证据不足占位页</a>'
+        content += ('<details id="case-panel-' + str(case["ordinal"]) + '" class="case-detail"><summary>' +
+                    esc(str(case["ordinal"]) + " · " + case["title"]) + '<span class="status">' +
+                    esc(classification_labels(manifest)[status]) + '</span></summary>' + body + '</details>')
+    return content or paragraph("本轮没有选定案例。")
+
+
 def render_summary(manifest, reports, synthesis, missing_pages, statistics=None):
     statistics = audit_statistics(manifest, reports, missing_pages) if statistics is None else statistics
     meta = metadata(manifest)
@@ -799,26 +889,19 @@ def render_summary(manifest, reports, synthesis, missing_pages, statistics=None)
     if tools is None:
         meta += paragraph("历史 v1/v2 格式没有逐调用判定；工具遵循率为 N/A，不从 checks 或工具错误计数推造 calls。历史案例轴保留原统计口径，本次只是重新渲染，不是重新审计。")
     task = ('<a href="' + esc(manifest["task_url"]) + '" target="_blank" rel="noopener noreferrer">评测任务</a>') if manifest["task_url"] else "未提供"
-    inventory_rows = []
-    for case in sorted(manifest["cases"], key=lambda item: item["ordinal"]):
-        report = reports.get(case["case_key"])
-        review = report["tool_usage_review"] if report and manifest["schema_version"] >= 3 else None
-        note = "历史格式未提供逐调用清单" if manifest["schema_version"] < 3 else (
-            "完整" if review and review["inventory_complete"] else "不完整；仅已知下限")
-        inventory_rows.append((esc(case["ordinal"]), '<a href="cases/' + case["case_key"] + '.html">' +
-                               esc(case["title"]) + '</a>', str(len(review["calls"])) if review else "未知", note))
-    stats = render_metrics(statistics) + table(["序号", "Case", "已列调用数", "调用清单"], inventory_rows) + render_dimension_summary(statistics)
+    stats = render_metrics(statistics, manifest, reports)
     issues = []
     for issue in sorted(synthesis["issues"], key=lambda item: (item["priority"], item["id"])):
         examples = []
         for example in sorted(issue["examples"], key=lambda item: member(manifest, item["case_key"])["ordinal"]):
             key = example["case_key"]
             case = member(manifest, key)
-            link = '<a href="cases/' + key + '.html">' + esc(str(case["ordinal"]) + " · " + case["title"]) + '</a>'
+            link = summary_case_link(case, str(case["ordinal"]) + " · " + case["title"])
             examples.append('<li>' + link + paragraph(example["description"]) + '</li>')
         issues.append('<article><h3>' + esc(issue["priority"] + " · " + issue["title"]) + '</h3>' + paragraph("层级：" + issue["layer"]) + paragraph("问题：" + issue["problem"]) + '<p>具体 case（涉及 ' + str(len(examples)) + ' 个 case）：</p><ul>' + "".join(examples) + '</ul></article>')
     return page("summary.html", dict(TITLE=esc(manifest["title"]), TASK_LINK=task, META=meta, STATS=stats,
-                                     ISSUES="".join(issues) or paragraph("未发现本次范围内的问题")))
+                                     ISSUES="".join(issues) or paragraph("未发现本次范围内的问题"),
+                                     CASES=render_case_tab(manifest, reports)))
 
 
 def no_symlink(path):
@@ -859,12 +942,13 @@ def save(path, content, overwrite=False):
         stream.write(content)
 
 
-def verify_citations(report, packet):
+def verify_citations(report, packet, audit_spec=None):
     """只从可信同级脚本加载校验器，下载源由其安全读取与哈希核验。"""
     require(sys.flags.isolated, "引用校验必须使用 python -I")
     verifier = preparation_module()
     try:
-        return verifier.verify_report_citations(report, load_json(packet))
+        snapshot = str(Path(audit_spec).with_name("snapshot.json")) if audit_spec else None
+        return verifier.verify_report_citations(report, load_json(packet), snapshot)
     except verifier.PrepareError as exc:
         raise ContractError("引用校验失败：" + str(exc)) from exc
 
@@ -916,12 +1000,52 @@ def verify_current_packet(manifest, report, path):
     return inventory
 
 
+def validate_command(args):
+    """只读验收；复用渲染前门禁，不读取已有 HTML，也不生成任何页面。"""
+    manifest = validate_manifest(load_json(args.manifest))
+    verify_current_spec(manifest, getattr(args, "audit_spec", None))
+    single = getattr(args, "report", None)
+    folder = getattr(args, "reports_dir", None)
+    require(bool(single) != bool(folder), "validate 选择 --report 或 --reports-dir 其中一个")
+    if getattr(args, "packet", None):
+        require(bool(single), "--packet 仅用于单例 validate")
+    if folder:
+        no_symlink(Path(folder).absolute())
+        require(Path(folder).is_dir(), "reports-dir 不存在或不是目录")
+    paths = [Path(single)] if single else sorted(Path(folder).absolute().iterdir())
+    reports, results = {}, {}
+    for path in paths:
+        require(path.suffix == ".json" and path.is_file(), "报告来源只允许case JSON文件")
+        report = validate_case(load_json(path), manifest)
+        key = report["case_key"]
+        require(key not in reports, "重复case报告: " + key)
+        packet = getattr(args, "packet", None) or report.get("packet_index")
+        inventory = verify_current_packet(manifest, report, packet) if current(manifest) else None
+        verification = verify_citations(report, packet, getattr(args, "audit_spec", None)) if packet else None
+        row = {"status": assess(manifest, report)[0], "inventory_verification": inventory,
+               "citation_verification": verification}
+        if getattr(args, "inspect", False):
+            refs = list(dict.fromkeys(ref for f in report["findings"] if f["severity"] in ("P0", "P1")
+                                     for ref in f["evidence_refs"]))
+            excerpts = preparation_module().verify_report_citations(report, load_json(packet),
+                str(Path(args.audit_spec).with_name("snapshot.json")) if getattr(args, "audit_spec", None) else None,
+                refs, args.max_chars) if packet else None
+            row["inspection"] = {"summary": report["summary"], "important_findings": [f for f in report["findings"] if f["severity"] in ("P0", "P1")],
+                                 "evidence": excerpts, "note": "片段截断明确标记；可解析不代表业务结论已确认。"}
+        results[key], reports[key] = row, report
+    if getattr(args, "synthesis", None):
+        validate_synthesis(load_json(args.synthesis), manifest)
+    missing = {c["case_key"] for c in manifest["cases"] if c["case_key"] not in reports}
+    return {"validation": "ok", "rendered": False, "cases": results,
+            "statistics": audit_statistics(manifest, reports, missing)}
+
+
 def case_command(args):
     manifest = validate_manifest(load_json(args.manifest))
     report = validate_case(load_json(args.report), manifest)
     verify_current_spec(manifest, getattr(args, "audit_spec", None))
     inventory = verify_current_packet(manifest, report, getattr(args, "packet", None)) if current(manifest) else None
-    verification = verify_citations(report, args.packet) if getattr(args, "packet", None) else None
+    verification = verify_citations(report, args.packet, getattr(args, "audit_spec", None)) if getattr(args, "packet", None) else None
     out = Path(args.out).absolute()
     require(out.parent.name == "cases" and out.name == report["case_key"] + ".html", "case 输出必须为 OUTPUT/cases/<case_key>.html")
     save(out, render_case(manifest, report), args.overwrite)
@@ -950,7 +1074,7 @@ def summary_command(args):
         report = validate_case(load_json(path), manifest)
         if current(manifest):
             verify_current_packet(manifest, report, report["packet_index"])
-            citation_verification[report["case_key"]] = verify_citations(report, report["packet_index"])
+            citation_verification[report["case_key"]] = verify_citations(report, report["packet_index"], getattr(args, "audit_spec", None))
         key = report["case_key"]
         require(key not in reports, "重复 case 报告: " + key)
         reports[key] = report
@@ -982,6 +1106,72 @@ def summary_command(args):
             "checked_count": sum(v["checked_count"] for v in citation_verification.values()),
             "unchecked_count": sum(len(v["unchecked"]) for v in citation_verification.values()),
             "unchecked_cases": [key for key, v in citation_verification.items() if v["unchecked"]]}
+    return result
+
+
+def site_command(args):
+    """由已审计JSON一次生成整站；先全量验证，随后只写新输出目录。"""
+    manifest = validate_manifest(load_json(args.manifest))
+    verify_current_spec(manifest, getattr(args, "audit_spec", None))
+    synthesis = validate_synthesis(load_json(args.synthesis), manifest)
+    out = Path(args.out).absolute()
+    require(out.name == "index.html", "site 输出必须为新目录/index.html")
+    no_symlink(out.parent)
+    require(not out.parent.exists(), "site 使用独立新目录，不覆盖已有报告: " + str(out.parent))
+    reports_dir = Path(args.reports_dir).absolute()
+    no_symlink(reports_dir)
+    require(reports_dir.is_dir(), "reports-dir 不存在或不是目录")
+    reports, verification, source_files = {}, {}, [Path(args.manifest), Path(args.synthesis)]
+    for path in sorted(reports_dir.iterdir()):
+        require(path.suffix == ".json" and path.is_file(), "reports-dir 只允许case JSON文件")
+        report = validate_case(load_json(path), manifest)
+        if current(manifest):
+            verify_current_packet(manifest, report, report["packet_index"])
+            verification[report["case_key"]] = verify_citations(report, report["packet_index"], getattr(args, "audit_spec", None))
+        key = report["case_key"]
+        require(key not in reports, "重复case报告: " + key)
+        reports[key] = report
+        source_files.append(path)
+    placeholders = {case["case_key"] for case in manifest["cases"] if case["case_key"] not in reports}
+    statistics = audit_statistics(manifest, reports, placeholders)
+    # 在创建目录前渲染全部页面；坏来源或超限页不会留下半份整站。
+    pages = {}
+    for case in manifest["cases"]:
+        report = reports.get(case["case_key"])
+        pages["cases/" + case["case_key"] + ".html"] = (render_case(manifest, report) if report else
+            placeholder(manifest, case, ["缺少case JSON；案例与自定义维度保留分母" ]))
+    pages["index.html"] = render_summary(manifest, reports, synthesis, placeholders, statistics)
+    result = dict(statistics, out=str(out))
+    if current(manifest):
+        result["citation_verification"] = {"cases": verification,
+            "checked_count": sum(v["checked_count"] for v in verification.values()),
+            "unchecked_count": sum(len(v["unchecked"]) for v in verification.values()),
+            "unchecked_cases": [key for key, value in verification.items() if value["unchecked"]]}
+    renderer_files = [Path(__file__).resolve()] + sorted(p for p in TEMPLATES.rglob("*") if p.is_file())
+    if getattr(args, "audit_spec", None):
+        source_files.append(Path(args.audit_spec))
+
+    def fingerprints(paths):
+        return [{"path": str(p), "sha256": hashlib.sha256(p.read_bytes()).hexdigest()} for p in paths]
+
+    lineage = {"source_schema_version": manifest["schema_version"],
+               "statistics_schema_version": statistics["statistics_schema_version"],
+               "tabs": ["综合表现", "问题汇总", "案例列表"],
+               "case_pages": sorted(name for name in pages if name != "index.html"),
+               "placeholder_cases": sorted(placeholders),
+               "frozen_renderer": Path(__file__).resolve().parent.parent == (Path(args.audit_spec).parent / "skill") if getattr(args, "audit_spec", None) else False,
+               "renderer_files": fingerprints(renderer_files), "source_files": fingerprints(source_files),
+               "postprocess_html": False}
+    out.parent.mkdir(parents=True, mode=0o700)
+    (out.parent / "cases").mkdir(mode=0o700)
+    for name, body in pages.items():
+        target = out.parent / name
+        save(target, body)
+        target.chmod(0o600)
+    for name, value in (("statistics.json", result), ("render-manifest.json", lineage)):
+        path = out.parent / name
+        save(path, json.dumps(value, ensure_ascii=False, indent=2) + "\n")
+        path.chmod(0o600)
     return result
 
 
@@ -1258,11 +1448,12 @@ def demo_command(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("case", "summary"):
+    for name in ("case", "summary", "site"):
         command = commands.add_parser(name)
         command.add_argument("--manifest", required=True)
         command.add_argument("--out", required=True)
-        command.add_argument("--overwrite", action="store_true")
+        if name != "site":
+            command.add_argument("--overwrite", action="store_true")
         command.add_argument("--audit-spec", help="v4 必需：runtime/audit-spec.json，同级 snapshot.json 用于冻结资源校验")
         if name == "case":
             command.add_argument("--report", required=True)
@@ -1270,11 +1461,21 @@ def main(argv=None):
         else:
             command.add_argument("--reports-dir", required=True)
             command.add_argument("--synthesis", required=True)
+    validate = commands.add_parser("validate", help="只读校验报告和证据，不渲染或写文件")
+    validate.add_argument("--manifest", required=True)
+    selected = validate.add_mutually_exclusive_group(required=True)
+    selected.add_argument("--report")
+    selected.add_argument("--reports-dir")
+    validate.add_argument("--packet", help="单例证据包；v4默认使用report.packet_index")
+    validate.add_argument("--audit-spec", help="v4必需的冻结规范")
+    validate.add_argument("--synthesis", help="可选校验已有问题汇总结构")
+    validate.add_argument("--inspect", action="store_true", help="输出P0/P1的有界原证据片段，仅供私有本地复核")
+    validate.add_argument("--max-chars", type=int, default=4000, help="每个片段字符上限，截断会明确标记")
     demo = commands.add_parser("demo")
     demo.add_argument("--out", required=True)
     args = parser.parse_args(argv)
     try:
-        result = {"case": case_command, "summary": summary_command, "demo": demo_command}[args.command](args)
+        result = {"case": case_command, "summary": summary_command, "site": site_command, "validate": validate_command, "demo": demo_command}[args.command](args)
         print(json.dumps(result, ensure_ascii=False, sort_keys=True))
         return 0
     except (ContractError, OSError, UnicodeError, RecursionError) as exc:

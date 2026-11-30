@@ -13,11 +13,15 @@ argument-hint: "评测任务URL [Agent或Workflow固定版本] [关注点或维�
 
 已有报告先读[报告修订](references/revisions.md)，区分纯重渲染与重新判定。维护技能按[维护验收](references/acceptance.md)离线验证。
 
+## 默认交付
+
+从本次冻结 Skill 的 `render_report.py site` 一次生成最终报告、独立详情、统计和渲染来源清单，交付其 `index.html`。三个 Tab 固定为综合表现、问题汇总、案例列表；不另做 view 目录或生成后编辑 HTML。缺报告保留占位，格式问题修可信模板后按报告修订重渲染，不改冻结审计规范或判定。
+
 ## 报告表达
 
 所有读者可见文字使用简短、连贯的中文。每个问题先写原要求、实际动作与影响，沿用固定设计的业务和工具用词；说明出问题的 Agent、Skill、Tool 或 Workflow 节点，未定位就写无法确认。每例有任务、关键动作、结果或遗漏及详情链接，缺证直说。内部 ID、证据原文、敏感身份与整段思考留在私有 JSON/证据中。
 
-汇总依次呈现标题与主题切换、独立 MIA 链接、默认折叠元信息、综合表现、问题汇总。综合表现含分类数量、内置分项、独立自定义维度和全 case 调用清单完整性；设计遵循率先列，工具指标可折叠下钻。问题按 P0/P1/P2 写环节、具体行为和每例经过，不写修改建议或验证办法。详情保留检查、维度、逐调用、时间线、覆盖与限制。
+汇总使用三个 Tab：综合表现、问题汇总、案例列表。综合表现保留独立 MIA 链接、默认折叠元信息、分类数量；调用完整性只保留校验、私有统计及案例覆盖限制，不单列展示区块；设计遵循率、流程完成率、工具正确率及独立业务维度放在同一指标表，均可展开。业务维度展开仅列逐例判定、测量值及依据，不重复维度名称或审核标准。三个内置案例占比保留在私有统计，不展示。问题 Tab 按 P0/P1/P2 写环节、具体行为和每例经过；Case Tab 按序号展开完整详情，保留检查、维度、逐调用、时间线、覆盖与限制。点击案例链接切到该 Tab 并展开对应案例；独立详情页保留。所有问题仅写原要求、实际动作与影响，不写修改建议或验证办法。
 
 ## 1. 固定目标与范围
 
@@ -29,17 +33,17 @@ argument-hint: "评测任务URL [Agent或Workflow固定版本] [关注点或维�
 
 ## 2. 形成统一规范并冻结
 
-加载官方 `miacli` 与目标形态的 subskill，仅使用已暴露 CLI。共享基线只读一次：Agent 完整 System/User、挂载 Skill 正文及 references、Tool 可见 Prompt/Schema；Workflow 固定 Graph 的节点、边、映射、节点可见契约及既有运行 snapshot。保存精确版本原文和 SHA-256，摘要逐条可追溯，当前草稿不替代历史规则。
+加载官方 `miacli` 与目标形态的 subskill，仅使用已暴露 CLI。共享基线只读一次：Agent 完整 System/User、挂载 Skill 正文及 references、Tool 可见 Prompt/Schema；Workflow 固定 Graph 的节点、边、映射、节点可见契约及既有运行 snapshot。取得官方响应后按[准备入口](references/run-setup.md)执行 `prepare_audit.py inventory`，固化案例拆分、固定资源与哈希导航；脚本只处理已取得材料，业务标准和版本冲突仍由主 Agent 判断。保存精确版本原文，当前草稿不替代历史规则。
 
 默认内置检查为 identity、design、tool_usage、execution，具体标准见[审计标准](references/audit-rubric.md)。用户给维度模板、自然语言关注点或文件时，先读[自定义维度](references/dimensions.md)：主 Agent 可据实际完整设计拟定可执行标准，必要时集中确认，确认前不开跑 case；不代用户选择业务边界。没有额外维度或判定歧义时直接采用内置标准，不强行每轮提问。
 
-将完整内部规范编译为 audit_spec，校验字段与注册项后，按[目录与分工](references/dispatch.md)用 `freeze --audit-spec` 冻结技能、用户原文、设计来源及规范。规范路径和 hash 显式传给每个 worker；audit-brief/design-summary 仅辅助阅读。新 manifest/report 使用 schema_version=4，历史 v1–3 保持原号和原口径。
+将完整内部规范编译为 audit_spec，校验字段与注册项后，按[目录与分工](references/dispatch.md)用 `freeze --audit-spec` 冻结技能、用户原文、设计来源及规范。规范路径和 hash 显式传给每个 worker；audit-brief/design-summary 仅辅助阅读。冻结后执行 `prepare_audit.py init-run`，按显式选定清单与证据映射生成 manifest、brief、packet 和来源导航，不手写重复组装脚本。新 manifest/report 使用 schema_version=4，历史 v1–3 保持原号和原口径。
 
 **完成条件：**本轮 focus/exclusions、设计来源、已注册 checks 与自定义 dimensions 统一且可执行；需要确认的标准已获确认，全部冻结 hash 可验证。
 
 ## 3. 独立审计与持续调度
 
-使用冻结[统一 worker 模板](references/dispatch.md)，所有 subagent 只替换本例材料。每个 worker 首条回传 case_key+ordinal；完整本例输入与全部实际调用必读，history 完整就复用，仅缺项补 debug。引用复制 packet 的 source+locator，实际快照回答当时看到什么，固定设计回答应做什么。
+分派前执行冻结 `prepare_audit.py worker`，生成本例任务指针与全 unknown 报告骨架，骨架放在独立准备目录，不作为已审计报告。使用冻结[统一 worker 模板](references/dispatch.md)，所有 subagent 只替换本例材料。每个 worker 首条回传 case_key+ordinal；完整本例输入与全部实际调用必读，history 完整就复用，仅缺项补 debug。引用复制 packet 的 source+locator，实际快照回答当时看到什么，固定设计回答应做什么。
 
 worker 按冻结 audit_spec 与[审计标准](references/audit-rubric.md)评全部适用要求，业务语义只归 design；逐调用 outcome 与 status 依[工具判定](references/tool-call-scoring.md)。逐项账覆盖对象、必要查询、动作、回包、后续和退出依据，最终事件前对账。retry/latency 只记录事实，不因次数或耗时扣分。
 
@@ -49,9 +53,9 @@ worker 按冻结 audit_spec 与[审计标准](references/audit-rubric.md)评全�
 
 ## 4. 核验与汇总
 
-v4 每例 JSON 保存 audit_spec_sha256、本例 packet_index 绝对路径、逐维度结果和逐调用 outcome。主线程用冻结 renderer `case --packet --audit-spec` 校验精确调用集合、必要消息、注册 checks/dimensions、重复或未知项与证据引用；P0/P1 和矛盾处定点读原引用，只退原 worker 修受影响项。
+v4 每例 JSON 保存 audit_spec_sha256、本例 packet_index 绝对路径、逐维度结果和逐调用 outcome。主线程执行冻结 `render_report.py validate --audit-spec` 校验精确调用集合、必要消息、注册 checks/dimensions、重复或未知项与证据引用，不为校验重复渲染 HTML。`--inspect` 输出重要问题有界原片段；其他引用用 `prepare_audit.py read-evidence` 定点读取。冻结文本由快照登记并校验行定位，未知来源仍为 unchecked。可解析不证明结论成立；P0/P1 和矛盾处仍需语义复核，只退原 worker 修受影响项。
 
-归因使用 motif_flow、platform_context、custom_dimension，custom_dimension 带 dimension_id；其他 scope 的 dimension_id 为空。自定义结果独立展示，不混入设计 checks 分母或整体分类。统计依[检查统计](references/check-statistics.md)与[工具统计](references/tool-call-scoring.md)，由冻结脚本统一计算，不手写率或权重总分。汇总 `summary --audit-spec` 对每份 JSON 与 packet 再验证，不只相信已有 HTML；缺报告保留分母并生成可打开占位。
+归因使用 motif_flow、platform_context、custom_dimension，custom_dimension 带 dimension_id；其他 scope 的 dimension_id 为空。自定义结果独立展示，不混入设计 checks 分母或整体分类。统计依[检查统计](references/check-statistics.md)与[工具统计](references/tool-call-scoring.md)，由冻结脚本统一计算，不手写率或权重总分。整站 `site --audit-spec` 对每份 JSON 与 packet 再验证，直接生成最终页面与统计，不依赖中间 HTML；缺报告保留分母并生成可打开占位。
 
 按“报告表达”归并同环节同具体问题，examples 覆盖受影响例且不重复；自定义问题保持独立归属。校验详情互链；浏览器可用时以合成/脱敏页检查桌面、手机、浅暗主题及折叠。宿主分析 usage 与 MIA 原运行 usage 分开去重，不叠加累计快照，不更换用户未要求的模型。
 
