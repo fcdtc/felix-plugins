@@ -127,20 +127,22 @@ python3 -I -B -m unittest discover -s plugins/felix-skills/tests -p 'test_collec
 
 ## MIA Agent 链路设计
 
-`mia-design` 仅显式调用，支持新建或优化 Agent，核对 System Prompt、User Prompt、Skill、Tool、Skill SP 与 Tool SP 六类配置。通过**交付模式（Delivery Mode）**参数 `--delivery local|sync` 固定选择本轮交付方式：
+`mia-design` 仅显式调用，支持新建或优化 Agent，核对 System Prompt、User Prompt、Skill、Tool、Skill SP 与 Tool SP 六类配置。通过**交付模式（Delivery Mode）**参数 `--delivery chat|local|sync` 选择本轮交付方式：
 
+- `chat`：只在对话中澄清需求、讨论方案与取舍，按需只读核对现状；不创建或修改本地文件，不生成 `.design/`、清单或 Diff，也不修改、运行或发布 MIA。方案讨论清楚后仍不自动执行，用户可随后明确选择 `local` 或 `sync` 应用已确认方案。
 - `local`：只读获取平台基线，在项目 `.design/<agent_id>/<本轮唯一标识>/` 下仅交付改动文件，`baseline/` 放对应已取得的旧稿，`updated/` 放修改或新增文件的完整正文；`replacement-manifest.md` 为每个改动文件分别说明改了什么、为什么改、依据及预期效果。另生成可直接离线打开的分页 `diff.html`，每页一个文件的 Diff，下方附该文件的修改说明；对比 Prompt、Skill 与 SP，排除 Tool 定义（Tool SP 仍参与）；不生成 `packages/` 或 ZIP。由用户按清单应用，不修改、运行或发布 MIA。新建且暂无 Agent ID 时目录使用 `new-agent`。
 - `sync`：直接保存目标范围内的 MIA 草稿、更新 Agent 挂载并回读核对；选择该模式即授权本轮范围内的草稿同步，运行、发布与部署仍需单独授权。
 
 ```text
+/felix-skills:mia-design --delivery chat Agent=<Agent ID 或设计页URL> 先讨论工具调用规则的优化方案
 /felix-skills:mia-design --delivery local Agent=<Agent ID 或设计页URL> 优化工具调用规则
 /felix-skills:mia-design --delivery sync Agent=<Agent ID 或设计页URL> 优化场景路由
 /felix-skills:mia-design --delivery local 新建 Agent，目标=<业务职责>
 ```
 
-没有默认模式：省略参数且未明确表达交付方式时，先询问用户选择；“只出本地文档／我自行同步”与“直接改 MIA”分别等价于 `local`、`sync`。冲突或无效参数先澄清，MIA 链接不代表写入授权，平台依赖或权限缺失不自动切换模式。Codex 从技能列表显式调用 `mia-design`，使用同一参数与规则。
+没有默认模式：省略参数且未明确表达交付方式时，先询问用户选择；“先聊方案／只讨论，不改文件”“只出本地文档／我自行同步”与“直接改 MIA”分别等价于 `chat`、`local`、`sync`。冲突或无效参数先澄清，MIA 链接不代表写入授权，平台依赖或权限缺失不自动切换模式。`chat` 下认可方案不等于授权更新；后续明确选择 `local`／`sync` 时复用已确认方案，并补齐完整基线和改动正文后交付。Codex 从技能列表显式调用 `mia-design`，使用同一参数与规则。
 
-入口与完整模式契约：[mia-design](plugins/felix-skills/skills/mia-design/SKILL.md)；本地文件命名、逐文件修改说明和应用规则见[本地交付与差异查看](plugins/felix-skills/skills/mia-design/references/local-delivery.md)。平台操作依赖官方 `miacli`；离线新建的 `local` 设计不要求平台访问，既有 Agent 的本地修改仍需只读基线。
+入口与完整模式契约：[mia-design](plugins/felix-skills/skills/mia-design/SKILL.md)；本地文件命名、逐文件修改说明和应用规则见[本地交付与差异查看](plugins/felix-skills/skills/mia-design/references/local-delivery.md)。平台操作依赖官方 `miacli`；`chat` 可基于用户材料讨论，平台未核实时明确假设与缺口，不要求本地交付写权限或平台写权限；离线新建的 `local` 设计不要求平台访问，既有 Agent 的本地修改仍需只读基线。
 
 Diff 工具使用 Python 3.9+ 标准库，直接比较两边同路径文件，并从清单的 `## 逐文件修改说明` 下按 `### 相对文件路径` 读取说明，生成单个分页 HTML；每个变化文件须有非空的 `- 为什么改：...`，缺失时明确报错。支持上一页／下一页、文件选择与左右方向键；不需要中间 diff 文件、服务或前端依赖。缺旧稿标为“无基线”，是否新增或删除以清单为准；源文件或清单变化后须重新生成。Skill 的改动文件需合入对应固定版本的完整目录后再打包上传，稀疏交付目录不能直接作为完整 Skill 上传。
 

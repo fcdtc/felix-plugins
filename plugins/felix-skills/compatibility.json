@@ -37,6 +37,7 @@
       "support": "claude-and-codex",
       "requires": ["writing-for-agents"],
       "environment_requirements": [
+        "chat 模式只在对话中讨论需求与方案，不要求本地交付目录写权限或平台写权限；需要核对平台现状时需官方 miacli skill、其所需 CLI 与只读权限，缺少时继续讨论并标明未核实项",
         "local 模式优化既有 Agent 需安装官方 miacli skill 及其所需 CLI，并具有目标空间只读权限；离线新建设计不要求平台访问；改动文件与逐文件修改说明需对执行项目的 .design/ 目录有写权限",
         "local 分页 Diff 使用 Python 3.9 或更新版本及标准库，需 replacement-manifest.md 的逐文件修改说明；浏览器直接打开 diff.html，每页展示一个文件及其修改说明；不比较 Tool 定义，不需要网络或前端依赖",
         "sync 模式需官方 miacli skill、其所需 CLI 与本轮目标资源的草稿写入及挂载权限；运行与发布按本轮单独授权执行"
