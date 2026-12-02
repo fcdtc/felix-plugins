@@ -83,8 +83,6 @@ li { margin-block: .35rem; }
 .metric-drilldown .metric-name { color: var(--fg); font-size: .95rem; white-space: normal; }
 .metric-toggle-label { color: var(--accent); margin-left: auto; }
 .metric-note { color: var(--muted); font-size: .85rem; }
-.metric-section-row th { padding-block: 1rem; font-weight: 600; }
-.metric-section-row span { display: block; color: var(--muted); font-size: .85rem; font-weight: 400; }
 .metric-detail-row > td { padding: 1rem; background: var(--surface); white-space: normal; }
 .metric-detail { min-width: 0; }
 .metric-detail .table-scroll { margin-block: 0; }
@@ -105,7 +103,7 @@ li { margin-block: .35rem; }
   #audit-metrics-table .metric-row > td:nth-child(2)::before { content: "通过 / 全部："; color: var(--muted); font-size: .8rem; }
   #audit-metrics-table .metric-row > td:nth-child(3)::before { content: "率 / 测量值："; color: var(--muted); font-size: .8rem; }
   #audit-metrics-table .metric-row > td:nth-child(n + 4) { display: none; }
-  .metric-detail-row:not([hidden]), .metric-detail-row > td, .metric-section-row, .metric-section-row > th { display: block; min-width: 0; }
+  .metric-detail-row:not([hidden]), .metric-detail-row > td { display: block; min-width: 0; }
   .metric-detail-row > td { padding: .75rem; }
   .case-detail .case-body { padding-inline: .75rem; }
 }

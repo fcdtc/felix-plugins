@@ -765,7 +765,7 @@ def render_dimension_summary(statistics, manifest):
     if not dimensions:
         return ""
     cases = {case["case_key"]: case for case in manifest["cases"]}
-    rows = '<tr class="metric-section-row"><th colspan="6" scope="colgroup">业务审核维度<span>每项独立统计，展开查看逐例结果与依据</span></th></tr>'
+    rows = ""
     for dimension in dimensions:
         counts = dimension["counts"]
         detail = table(["案例", "判定", "测量值", "依据与缺口"],

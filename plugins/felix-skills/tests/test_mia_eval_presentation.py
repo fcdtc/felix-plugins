@@ -69,6 +69,24 @@ class PresentationTests(unittest.TestCase):
             self.assertIn("依据与缺口", detail)
         self.assertNotIn("按自定义维度汇总", page)
 
+    def test_all_metrics_are_contiguous_without_a_dimension_section_header(self):
+        second = copy.deepcopy(self.manifest["audit_spec"]["dimensions"][0])
+        second.update(id="second-evidence", name="补充依据")
+        self.manifest["audit_spec"]["dimensions"].append(second)
+        for report in self.reports.values():
+            result = copy.deepcopy(report["dimensions"][0])
+            result["id"] = second["id"]
+            report["dimensions"].append(result)
+        before = copy.deepcopy(renderer.audit_statistics(self.manifest, self.reports))
+        page = self.page()
+        metrics = page.split('id="audit-metrics-table"', 1)[1].split('<div id="issues"', 1)[0]
+        labels = re.findall(r'class="metric-name">([^<]+)</span>', metrics)
+        self.assertEqual(labels, ["设计遵循率", "流程完成率", "已知调用正确率"] +
+                         [d["name"] for d in self.manifest["audit_spec"]["dimensions"]])
+        for removed in ("业务审核维度", "每项独立统计，展开查看逐例结果与依据", "metric-section-row"):
+            self.assertNotIn(removed, page)
+        self.assertEqual(renderer.audit_statistics(self.manifest, self.reports), before)
+
     def test_overview_omits_inventory_section_without_changing_coverage(self):
         for reports in (self.reports, {"pass": self.reports["pass"]}):
             before = copy.deepcopy(renderer.audit_statistics(self.manifest, reports))
