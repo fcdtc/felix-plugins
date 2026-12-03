@@ -70,7 +70,7 @@ Codex 使用技能列表中实际发现的 `init_aixue` 显式调用。已有文
 
 ## 中文文本去 AI 味
 
-`unslop` 仅显式调用，编辑中文及中英混排文本，去除套话、空话、模板化修辞和冗余格式，保留原意与目标语气。规则沿用原版编号，针对中文调整词汇、标题、标点、行动者表达和句子省略，不机械禁用正常修辞或准确术语。
+`unslop` 仅显式调用，编辑中文及中英混排文本，去除套话、空话、模板化修辞和冗余格式，保留事实、作者声音与目标语气。先通读，再做最小改写，最后检查结构、阅读节奏和前后一致性；规则沿用原版编号，新规则追加，不机械禁用正常修辞或准确术语。
 
 ```text
 /felix-skills:unslop 请改写下面的文本，保持技术文档语气：<文本>
@@ -78,6 +78,14 @@ Codex 使用技能列表中实际发现的 `init_aixue` 显式调用。已有文
 ```
 
 Codex 从技能列表显式调用 `unslop`，使用相同要求。默认只返回改写正文；明确要求修改文件时才写回。不编造数据、来源或个人经历，也不承诺通过 AI 检测。
+
+可选的 [措辞检查脚本](plugins/felix-skills/skills/unslop/references/tone-lint.md) 使用 Python 3.9+ 标准库和固定规则，输出行号、规则编号与建议；不联网、不调用模型、不改文稿，也不判断 AI 来源。提示需结合语境复核，没有提示仍需通读。未安装 Python 不影响人工改稿。
+
+```bash
+# 在本仓库根目录运行；已安装的技能使用其实际目录下的脚本
+python3 -I plugins/felix-skills/skills/unslop/scripts/tone_lint.py article.md
+python3 -I plugins/felix-skills/skills/unslop/scripts/tone_lint.py --self-test
+```
 
 入口：[unslop](plugins/felix-skills/skills/unslop/SKILL.md)。
 

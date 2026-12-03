@@ -88,7 +88,12 @@
     "to-spec": {"support": "claude-and-codex"},
     "to-tickets": {"support": "claude-and-codex"},
     "triage": {"support": "claude-and-codex"},
-    "unslop": {"support": "claude-and-codex"},
+    "unslop": {
+      "support": "claude-and-codex",
+      "environment_requirements": [
+        "可选措辞检查脚本需要 Python 3.9 或更新版本，仅使用标准库；人工改稿不依赖 Python，脚本不联网、不调用模型、不修改文稿"
+      ]
+    },
     "video-summary": {
       "support": "claude-and-codex",
       "environment_requirements": [

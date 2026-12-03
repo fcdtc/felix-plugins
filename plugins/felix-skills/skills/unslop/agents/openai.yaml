@@ -1,5 +1,5 @@
 interface:
   display_name: "去除 AI 味"
-  short_description: "去除中文及中英混排文本中的套话、空话和模板腔，保留原意与目标语气"
+  short_description: "去除中文及混排文本的套话与模板腔，保留事实和作者声音，理顺结构并复核成稿"
 policy:
   allow_implicit_invocation: false
