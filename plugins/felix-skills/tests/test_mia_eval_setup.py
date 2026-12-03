@@ -86,7 +86,7 @@ class SetupTests(unittest.TestCase):
         if not descriptors:
             descriptors = [{"source": str(self.task_path), "sha256": PREPARE.sha256(self.task_path.read_bytes())}]
         spec = {"schema_version": 1, "target": target or inv["target"], "focus": ["完整固定职责"], "exclusions": [], "design_sources": descriptors,
-                "checks": [{"id": k, "standard": "逐字要求：" + k} for k in ("identity", "design", "tool_usage", "execution", "extra-check")], "dimensions": dimensions or []}
+                "checks": [{"id": k, "standard": "逐字要求：" + k} for k in ("identity", "design", "tool_usage", "extra-check")], "dimensions": dimensions or []}
         path = self.put("spec-%d.json" % len(list(self.source.glob("spec*"))), spec)
         run = self.base / ("run-%d" % len(list(self.base.glob("run-*"))))
         PREPARE.freeze_command(SimpleNamespace(skill_root=str(ROOT), run_dir=str(run), audit_spec=str(path), scope_file=[]))
@@ -102,7 +102,7 @@ class SetupTests(unittest.TestCase):
 
     def init_args(self, run, entries=None, complete=False, inventory=None):
         metadata = self.put("metadata.json", {"title": "离线审计", "task_url": "https://example.test/evaluation?task_id=t-1", "generated_at": "2026-11-27T01:00:00Z",
-                   "scope_complete": complete, "scope_note": "显式选择范围", "agent_purpose": "固定职责", "completion_criteria": ["逐项完成"], "cli_context": "离线既有文件"})
+                   "scope_complete": complete, "scope_note": "显式选择范围", "agent_purpose": "固定职责", "cli_context": "离线既有文件"})
         evidence = self.put("evidence-map.json", entries or [])
         return SimpleNamespace(run_dir=str(run), inventory=str(inventory or self.out / "inventory.json"), metadata=str(metadata), evidence_map=str(evidence))
 
@@ -373,9 +373,22 @@ class SetupTests(unittest.TestCase):
         result = self.worker(run)
         report = self.read(result["skeleton"])
         self.assertFalse(report["tool_usage_review"]["inventory_complete"])
-        self.assertEqual(report["verdict"], {"design": "unknown", "execution": "unknown"})
+        self.assertEqual(report["verdict"], {"design": "unknown"})
+        self.assertNotIn("completion_criteria", self.read(run / "manifest.json")["audit_scope"])
+        self.assertNotIn("execution", {c["id"] for c in report["checks"]})
         for descriptor in self.read(run / "baseline/design-summary.json")["navigation"]:
             self.assertTrue(descriptor["source"].startswith(str(run / "runtime/design")))
+
+    def test_new_init_metadata_rejects_completion_criteria(self):
+        self.inventory()
+        run = self.freeze()
+        args = self.init_args(run)
+        metadata = self.read(args.metadata)
+        self.assertNotIn("completion_criteria", metadata)
+        metadata["completion_criteria"] = ["旧通用收尾标准"]
+        self.put("metadata.json", metadata)
+        self.assert_failure(lambda: SETUP.init_run_command(args, API), "字段")
+        self.assertFalse((run / "manifest.json").exists())
 
     def test_no_dimensions_zero_calls_still_unknown(self):
         self.inventory()

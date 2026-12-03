@@ -74,8 +74,8 @@ def validate_spec(value):
         require(check["id"] not in check_ids, "checks ID 重复")
         require(check["id"] not in ("completion_gate", "smoothness"), "禁止旧固定检查 ID: " + check["id"])
         check_ids.add(check["id"])
-    require({"identity", "design", "tool_usage", "execution"}.issubset(check_ids),
-            "checks 必须注册 identity/design/tool_usage/execution")
+    require({"identity", "design", "tool_usage"}.issubset(check_ids),
+            "checks 必须注册 identity/design/tool_usage")
     dimensions = value["dimensions"]
     require(isinstance(dimensions, list), "dimensions 必须是数组")
     dimension_ids, names = set(), set()

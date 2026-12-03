@@ -517,7 +517,10 @@ def init_run_command(args, api):
     a.require(type(inventory.get("scope_complete")) is bool and type(pagination.get("complete")) is bool and
               isinstance(pagination.get("missing_fields"), list), "inventory 缺明确范围/分页完整性字段")
     metadata_path, metadata_body, metadata = _json(a, args.metadata)
-    names = {"title", "task_url", "generated_at", "scope_complete", "scope_note", "agent_purpose", "completion_criteria", "cli_context"}
+    legacy_completion = "execution" in renderer.verdict_axes({"schema_version": 4, "audit_spec": spec})
+    names = {"title", "task_url", "generated_at", "scope_complete", "scope_note", "agent_purpose", "cli_context"}
+    if legacy_completion:
+        names.add("completion_criteria")
     a.require(isinstance(metadata, dict) and set(metadata) == names, "metadata 字段契约不匹配")
     a.require(type(metadata["scope_complete"]) is bool, "metadata.scope_complete 必须为 bool")
     _text(a, metadata["cli_context"], "metadata.cli_context")
@@ -556,7 +559,9 @@ def init_run_command(args, api):
     manifest = {"schema_version": 4, **{k: metadata[k] for k in ("title", "task_url", "generated_at", "scope_complete", "scope_note")},
                 "target": spec["target"], "audit_spec": spec, "audit_spec_sha256": digest,
                 "audit_scope": {"profile": "motif_flow", "focus": spec["focus"], "exclusions": spec["exclusions"],
-                                "agent_purpose": metadata["agent_purpose"], "completion_criteria": metadata["completion_criteria"]}, "cases": []}
+                                "agent_purpose": metadata["agent_purpose"]}, "cases": []}
+    if legacy_completion:
+        manifest["audit_scope"]["completion_criteria"] = metadata["completion_criteria"]
     buffers, plans, all_gaps, source_buffers = {}, [], list(pagination["missing_fields"]), {}
     if not pagination["complete"] and not all_gaps:
         all_gaps.append("inventory 分页未认领完整")
@@ -724,7 +729,7 @@ def worker_command(args, api):
         calls.append(item)
     report = {"schema_version": 4, "case_key": case["case_key"], "title": case["title"], "summary": "未审计骨架，等待独立审计；不是评测结果。",
               "identity": dict(manifest["target"]), "context": {"input_summary": WAITING, "output_summary": WAITING, "annotations_summary": WAITING},
-              "verdict": {"design": "unknown", "execution": "unknown"}, "coverage": {"baseline": "partial", "trace": "partial", "thinking": "partial"},
+              "verdict": {key: "unknown" for key in renderer.verdict_axes(manifest)}, "coverage": {"baseline": "partial", "trace": "partial", "thinking": "partial"},
               "checks": [{"id": c["id"], "requirement": c["standard"], "expected": c["standard"], "observed": WAITING, "status": "unknown", "evidence_refs": []} for c in spec["checks"]],
               "dimensions": [{"id": d["id"], "status": "unknown", "reason": WAITING, "value": None, "evidence_refs": []} for d in spec["dimensions"]],
               "timeline": [], "findings": [], "metrics": {k: None for k in renderer.METRICS}, "tool_usage_review": {"inventory_complete": False, "calls": calls},

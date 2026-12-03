@@ -24,7 +24,7 @@ LABELS = {"pass": "顺畅通过", "fail": "失败", "recovered": "恢复/挣扎"
 CHECK_LABELS = {"identity": "执行版本和对象", "design": "设计要求", "tool_usage": "工具使用案例检查", "execution": "任务是否处理完", "completion_gate": "是否提前结束", "smoothness": "是否需要返工"}
 CALL_STATUS_LABELS = {"pass": "正确", "fail": "错误", "unknown": "无法判断"}
 CURRENT_LABELS = {"pass": "通过", "fail": "失败", "insufficient": "证据不足"}
-DEFAULT_CHECKS = {"identity", "design", "tool_usage", "execution"}
+DEFAULT_CHECKS = {"identity", "design", "tool_usage"}
 OUTCOME_STATUS = {"success": "pass", "no_error": "pass", "input_rejected": "fail", "non_input_error": "pass", "unknown": "unknown"}
 DIMENSION_STATUS_LABELS = {"pass": "通过", "fail": "失败", "unknown": "无法判断", "not_applicable": "不适用", "measured": "已测量"}
 
@@ -113,9 +113,17 @@ def agent_flow(manifest):
 
 def required_checks(manifest):
     if current(manifest):
-        return DEFAULT_CHECKS
+        registered = {check["id"] for check in manifest["audit_spec"]["checks"]}
+        return DEFAULT_CHECKS | (registered & {"execution"})
     base = {"identity", "design", "execution", "smoothness"}
     return base | {"tool_usage", "completion_gate"} if agent_flow(manifest) else base
+
+
+def verdict_axes(manifest):
+    """新规范只保留 design；旧冻结规范按原注册项兼容，不改历史判定。"""
+    if current(manifest) and "execution" not in {c["id"] for c in manifest["audit_spec"]["checks"]}:
+        return ("design",)
+    return ("design", "execution")
 
 
 def scoped_findings(manifest, report):
@@ -164,9 +172,10 @@ def validate_manifest(value):
         require(value["target"] == value["audit_spec"]["target"], "manifest.target 与统一规范不一致")
     if agent_flow(value):
         scope = value["audit_scope"]
-        fields(scope, "profile focus agent_purpose completion_criteria exclusions", "audit_scope")
+        legacy_completion = "execution" in verdict_axes(value)
+        fields(scope, "profile focus agent_purpose exclusions" + (" completion_criteria" if legacy_completion else ""), "audit_scope")
         enum(scope["profile"], "motif_flow" if current(value) else "agent_flow", "audit_scope.profile")
-        for key in ("focus", "completion_criteria", "exclusions"):
+        for key in ("focus", "exclusions") + (("completion_criteria",) if legacy_completion else ()):
             texts(scope[key], "audit_scope." + key)
             require(bool(scope[key]) or current(value) and key == "exclusions", "audit_scope." + key + " 不能为空")
         text(scope["agent_purpose"], "audit_scope.agent_purpose")
@@ -225,8 +234,9 @@ def validate_case(value, manifest):
     fields(value["context"], "input_summary output_summary annotations_summary", "context")
     for key, item in value["context"].items():
         text(item, key, empty=True)
-    fields(value["verdict"], "design execution" if current(value) else "design execution smoothness", "verdict")
-    for key in ("design", "execution"):
+    axes = verdict_axes(manifest)
+    fields(value["verdict"], " ".join(axes) + ("" if current(value) else " smoothness"), "verdict")
+    for key in axes:
         enum(value["verdict"][key], "pass fail unknown", key)
     if not current(value):
         enum(value["verdict"]["smoothness"], "smooth recovered struggling unknown", "smoothness")
@@ -262,7 +272,7 @@ def validate_case(value, manifest):
         require(set(checks) == set(registered), "报告必评检查缺失或出现未注册检查")
         for key in registered:
             require(checks[key]["requirement"] == registered[key]["standard"], "检查标准与统一规范不一致：" + key)
-        for key in ("design", "execution"):
+        for key in axes:
             require(value["verdict"][key] == checks[key]["status"], "verdict 与检查结论不一致：" + key)
         definitions = {d["id"]: d for d in manifest["audit_spec"]["dimensions"]}
         unique([d.get("id") for d in value["dimensions"] if isinstance(d, dict)], "dimension id")
@@ -356,7 +366,7 @@ def validate_case(value, manifest):
             "unknown" if not review["inventory_complete"] or any(c["status"] == "unknown" for c in review["calls"]) else "pass")
         require(checks["tool_usage"]["status"] == expected_tool_status, "tool_usage 检查必须归纳同一份 calls；不得另作语义扣分")
     texts(value["limitations"], "limitations")
-    if "fail" in (value["verdict"]["design"], value["verdict"]["execution"]):
+    if any(value["verdict"][key] == "fail" for key in axes):
         require(any(item["evidence_refs"] for group in ("checks", "timeline", "findings") for item in value[group]), "verdict fail 必须关联检查、轨迹或偏差证据")
     return value
 
@@ -403,7 +413,7 @@ def assess(manifest, report, page_missing=False):
                      any(f["confidence"] == "confirmed" for f in scoped_findings(manifest, report)))
         if hard_fail:
             return "fail", ["至少一项默认审计要求不满足"] + reasons
-        return ("insufficient", reasons) if reasons else ("pass", ["四项默认审计要求满足；自定义维度独立展示"])
+        return ("insufficient", reasons) if reasons else ("pass", ["固定规范的内置审计要求满足；自定义维度独立展示"])
     case = member(manifest, report["case_key"])
     if report["identity"] != manifest["target"]:
         reasons.append("身份/版本不匹配，不能计顺畅通过")
@@ -494,15 +504,16 @@ def metadata(manifest):
     rows.append(("样本清单范围", esc(manifest["scope_note"])))
     if agent_flow(manifest):
         audit = manifest["audit_scope"]
-        rows.extend([(esc("审计口径"), esc("motif四项执行审计；不评Tool是否Mock" if current(manifest) else "Agent流程执行；不评Tool是否Mock")),
+        rows.extend([(esc("审计口径"), esc("motif固定规范审计；不评Tool是否Mock" if current(manifest) else "Agent流程执行；不评Tool是否Mock")),
                      (esc("Agent主要目的"), esc(audit["agent_purpose"])),
                      (esc("关注点"), listing(audit["focus"])),
-                     (esc("流程收尾标准"), listing(audit["completion_criteria"])),
                      (esc("不在判定范围"), listing(audit["exclusions"]))])
+        if "completion_criteria" in audit:
+            rows.append((esc("流程收尾标准"), listing(audit["completion_criteria"])))
     else:
         rows.append(("审计口径", "历史schema v1原口径；未按Agent流程新标准重新审计"))
     if current(manifest):
-        rows.append(("当前口径", "报告 v4 / 统计 v3；四项默认审计，自定义维度独立统计；工具只按入参拒绝判错"))
+        rows.append(("当前口径", "报告 v4 / 统计 v3；检查以冻结规范为准，自定义维度独立统计；工具只按入参拒绝判错"))
         rows.append(("固定规范", "已核验；原文与 SHA-256 保留在私有JSON。"))
     scope = "完整清单；统计分母为 manifest 中全部样本。" if manifest["scope_complete"] else "部分清单，仅对已取得样本统计；不代表全任务覆盖。"
     return '<p class="notice">' + esc(scope) + '</p>' + table(["元信息", "值"], rows)
@@ -600,7 +611,7 @@ def case_slots(manifest, report):
     scope = manifest["audit_scope"] if agent_flow(manifest) else None
     scope_note = ("审计Agent流程、工具使用和结束时机；不评Tool是否Mock或真实持久化/送达。" if scope else "历史schema v1原口径；未按新标准重审。")
     if current(manifest):
-        scope_note = "四项默认执行审计；工具仅按入参拒绝判错，业务语义由设计遵循评价；自定义维度独立统计。"
+        scope_note = "按冻结规范核对版本、设计与工具入参；业务语义由设计遵循评价，自定义维度独立统计。"
     ident += paragraph(scope_note) + (paragraph("motif目的：" + scope["agent_purpose"]) if scope else "") + verdict + paragraph("脚本重算：" + classification_labels(manifest)[status]) + listing(reasons)
     context = "".join("<h3>" + label + "</h3>" + paragraph(report["context"][key] or "未提供") for key, label in (("input_summary", "输入概要"), ("output_summary", "输出概要"), ("annotations_summary", "评测标注（仅背景，不直接参与判断）")))
     checks = table(["检查要求", "应该怎么做", "实际做了什么", "状态"], [(esc(c["requirement"] if current(manifest) else "工具使用案例检查" if agent_flow(manifest) and c["id"] == "tool_usage" else c["requirement"]), esc(c["expected"]), esc(c["observed"]), esc(DIMENSION_STATUS_LABELS[c["status"]] if current(manifest) else c["status"])) for c in report["checks"]])
@@ -635,7 +646,7 @@ def placeholder(manifest, case, reasons, report=None):
         missing["tool_usage_review"] = {"inventory_complete": False, "calls": []}
     if current(manifest):
         missing.pop("struggles")
-        missing["verdict"].pop("smoothness")
+        missing["verdict"] = {key: "unknown" for key in verdict_axes(manifest)}
         missing.update(audit_spec_sha256=manifest["audit_spec_sha256"], packet_index="未取得",
                        dimensions=[{"id": d["id"], "status": "unknown", "reason": "缺少本例独立报告", "value": None, "evidence_refs": []} for d in manifest["audit_spec"]["dimensions"]],
                        tool_usage_review={"inventory_complete": False, "calls": []})
@@ -655,10 +666,12 @@ def audit_statistics(manifest, reports, missing_pages=()):
     category_labels = classification_labels(manifest)
     counts = Counter({key: 0 for key in category_labels})
     labels = (("identity", "执行版本与对象关联通过占比"), ("design", "设计遵循通过案例占比"),
-              ("tool_usage", "工具入参检查通过案例占比"), ("execution", "流程完成率")) if current(manifest) else (
+              ("tool_usage", "工具入参检查通过案例占比")) if current(manifest) else (
                   (("design", "设计遵循通过案例占比"), ("execution", "流程完成率"),
                    ("completion_gate", "结束时机正确率")) if agent_flow(manifest) else (
                   ("design", "设计遵循通过案例占比"), ("execution", "保守确认任务完成率")))
+    if current(manifest) and "execution" in verdict_axes(manifest):
+        labels += (("execution", "流程完成率"),)  # 仅兼容旧四项冻结规范。
     axes = {axis: Counter() for axis, _ in labels}
     for case in manifest["cases"]:
         key = case["case_key"]
@@ -808,8 +821,9 @@ def render_current_metrics(statistics, manifest, reports):
     design = statistics["design_adherence"]
     label = "设计遵循率" if design["checks_complete"] else "已知检查通过占比（非完整设计遵循率）"
     rows = metric_detail_row("design", label, metric_cells("", design)[1:] + ("—",), check_details())
-    execution = statistics["case_axes"]["execution"]
-    rows += metric_detail_row("execution", "流程完成率", metric_cells("", execution)[1:] + ("—",), check_details("execution"))
+    if "execution" in statistics["case_axes"]:  # 旧冻结规范的历史展示。
+        legacy = statistics["case_axes"]["execution"]
+        rows += metric_detail_row("execution", legacy["label"], metric_cells("", legacy)[1:] + ("—",), check_details("execution"))
     tools = statistics["tool_adherence"]
     label = "工具使用正确率" if tools["inventory_complete"] else "已知调用正确率"
     breakdown = table(["工具名", "调用总数" if tools["inventory_complete"] else "已知调用数（下限）", "正确", "错误", "无法判断", "使用正确率"],
@@ -1178,9 +1192,9 @@ def site_command(args):
 def demo_data(version=4):
     if version == 4:
         spec = {"schema_version": 1, "target": {"motif_type": "agent", "motif_id": "synthetic-motif", "agent_id": "synthetic-agent", "graph_id": "", "version": "demo-v1"},
-                "focus": ["四项默认执行审计", "合成业务质量"], "exclusions": ["真实落盘和送达"],
+                "focus": ["版本、设计与工具入参审计", "合成业务质量"], "exclusions": ["真实落盘和送达"],
                 "design_sources": [{"source": "synthetic-design.json", "sha256": "0" * 64}],
-                "checks": [{"id": key, "standard": label} for key, label in (("identity", "执行版本与对象关联正确"), ("design", "满足固定设计的业务规则"), ("tool_usage", "仅 Agent 入参错误被 Tool 拒绝算错"), ("execution", "全部适用职责均收尾"))],
+                "checks": [{"id": key, "standard": label} for key, label in (("identity", "执行版本与对象关联正确"), ("design", "满足固定设计的业务规则"), ("tool_usage", "仅 Agent 入参错误被 Tool 拒绝算错"))],
                 "dimensions": [{"id": "recommendation-evidence", "name": "推荐依据质量", "standard": "每项建议引用输入中的明确学习事实", "applicability": "输入包含学习记录的 case", "kind": "binary", "scale": None}]}
         manifest, base = example_for_spec(spec)
         reports = {}
@@ -1207,7 +1221,7 @@ def demo_data(version=4):
         reports["custom-fail"]["dimensions"][0].update(status="fail", reason="建议引用了输入中不存在的学习事实")
         synthesis = {"summary": "四个匿名合成示例，仅演示新口径，无真实评测。", "issues": [
             {"id": "input-error", "priority": "P1", "title": "入参类型错误被 Tool 拒绝", "layer": "Agent", "problem": "首次调用被入参校验拒绝，修正后成功仍保留原错误。", "examples": [{"case_key": "fail", "description": "首次参数类型错误被拒绝，第二次修正后成功。"}]},
-            {"id": "evidence-quality", "priority": "P1", "title": "推荐依据不来自输入记录", "layer": "自定义维度", "problem": "自定义维度失败，默认执行审计结论独立保留。", "examples": [{"case_key": "custom-fail", "description": "工具返回成功且流程收尾，但推荐依据缺乏输入事实支持。"}]}]}
+            {"id": "evidence-quality", "priority": "P1", "title": "推荐依据不来自输入记录", "layer": "自定义维度", "problem": "自定义维度失败，内置审计结论独立保留。", "examples": [{"case_key": "custom-fail", "description": "工具返回成功，但推荐依据缺乏输入事实支持。"}]}]}
         return manifest, reports, synthesis
     target = {"motif_id": "synthetic-motif", "agent_id": "synthetic-agent", "version": "demo-v1"}
     manifest = {"schema_version": 1, "title": "合成匿名演示", "task_url": "", "generated_at": "2026-01-01T00:00:00Z", "scope_complete": True, "scope_note": "仅四个匿名合成样本，非真实任务", "target": target, "cases": [{"case_key": key, "ordinal": i + 1, "title": "合成示例 · " + LABELS[key], "session_id": "synthetic-session-" + key, "message_ids": ["synthetic-message"], "required_check_ids": ["identity", "design", "execution", "smoothness", "result"]} for i, key in enumerate(LABELS)]}
@@ -1266,16 +1280,18 @@ def example_for_spec(spec):
     """只适配已确认规范，不替用户新增检查或业务标准。"""
     validate_audit_spec(spec)
     manifest = {"schema_version": 4, "title": "匿名规范示例", "task_url": "", "generated_at": "2026-01-01T00:00:00Z", "scope_complete": True, "scope_note": "合成示例，非实际评测", "target": copy.deepcopy(spec["target"]),
-                "audit_scope": {"profile": "motif_flow", "focus": list(spec["focus"]), "agent_purpose": "按固定 motif 设计审计", "completion_criteria": ["全部适用职责有结果或合法退出依据"], "exclusions": list(spec["exclusions"])},
+                "audit_scope": {"profile": "motif_flow", "focus": list(spec["focus"]), "agent_purpose": "按固定 motif 设计审计", "exclusions": list(spec["exclusions"])},
                 "audit_spec": copy.deepcopy(spec), "audit_spec_sha256": audit_spec_hash(spec),
                 "cases": [{"case_key": "pass", "ordinal": 1, "title": "匿名合成示例", "session_id": "synthetic-session", "message_ids": ["synthetic-message"], "required_check_ids": [c["id"] for c in spec["checks"]]}]}
     report = {"schema_version": 4, "case_key": "pass", "title": "匿名合成示例", "summary": "仅展示规范对应的结果格式，实际 case 需独立取证判断。", "identity": copy.deepcopy(spec["target"]), "context": {"input_summary": "匿名合成输入", "output_summary": "匿名合成输出", "annotations_summary": ""},
-              "verdict": {"design": "pass", "execution": "pass"}, "coverage": {"baseline": "complete", "trace": "complete", "thinking": "missing"},
+              "verdict": {key: "pass" for key in verdict_axes(manifest)}, "coverage": {"baseline": "complete", "trace": "complete", "thinking": "missing"},
               "checks": [{"id": c["id"], "requirement": c["standard"], "expected": "满足已确认标准", "observed": "匿名合成证据支持", "status": "pass", "evidence_refs": ["e-result"]} for c in spec["checks"]],
               "timeline": [{"step": 1, "action": "匿名合成调用", "result": "Tool 返回成功", "duration_ms": None, "evidence_refs": ["e-result"]}], "findings": [],
               "metrics": {k: None for k in METRICS}, "limitations": ["匿名格式示例，未执行真实评测"], "evidence_index": [{"id": "e-result", "source": "synthetic-evidence", "locator": "", "excerpt": "匿名合成成功结果"}],
               "audit_spec_sha256": manifest["audit_spec_sha256"], "packet_index": "/private/tmp/synthetic-packet/index.json", "dimensions": [],
               "tool_usage_review": {"inventory_complete": True, "calls": [{"message_id": "synthetic-message", "tool_call_id": "synthetic-call-1", "tool_name": "synthetic-tool", "status": "pass", "outcome": "success", "reason": "Tool 返回成功，不附加语义判断", "evidence_refs": ["e-result"]}]}}
+    if "execution" in verdict_axes(manifest):
+        manifest["audit_scope"]["completion_criteria"] = ["全部适用职责有结果或合法退出依据"]
     report["metrics"]["tool_calls"] = 1
     for dimension in spec["dimensions"]:
         kind = dimension["kind"]
@@ -1303,8 +1319,7 @@ def axis_examples(version=4):
         service["tool_usage_review"]["calls"][0].update(outcome="non_input_error", reason="上游超时已确认不是入参错误；按工具使用口径算正确")
         samples.append(("non-input-error", service))
         query = copy.deepcopy(semantic)
-        query["verdict"]["execution"] = "fail"
-        next(c for c in query["checks"] if c["id"] == "execution").update(status="fail", observed="必要分页查询尚未收尾")
+        next(c for c in query["checks"] if c["id"] == "design").update(status="fail", observed="设计要求查询全部分页，但 next_cursor 非空时未续页")
         samples.append(("unfinished-required-query", query))
         output = []
         for key, report in samples:

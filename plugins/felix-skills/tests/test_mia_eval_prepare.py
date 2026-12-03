@@ -250,8 +250,11 @@ class PrepareTests(unittest.TestCase):
         self.assertEqual((runtime / "scope/scope-0002.md").read_bytes(), scope2.read_bytes())
         report = self.load(runtime, "worker-report-example.json")
         self.assertEqual(report["schema_version"], 4)
-        self.assertEqual(report["verdict"]["execution"], "pass")
+        self.assertEqual(report["verdict"], {"design": "pass"})
         contract = self.load(runtime, "report-contract.json")
+        self.assertEqual(set(contract["object_fields"]["case.verdict"]), {"design"})
+        self.assertNotIn("execution", contract["enums"])
+        self.assertNotIn("completion_criteria", json.dumps(contract))
         self.assertEqual(set(contract["object_fields"]["case"]), set(report))
         self.assertIn("scope", contract["object_fields"]["case.findings[]"])
         self.assertEqual(contract["schema_version"], 4)
@@ -263,13 +266,13 @@ class PrepareTests(unittest.TestCase):
         self.assertTrue(report["tool_usage_review"]["inventory_complete"])
         self.assertEqual(report["metrics"]["tool_calls"], len(report["tool_usage_review"]["calls"]))
         rules = "\n".join(contract["rules"])
-        for rule in ("全部调用索引", "calls 无缺项", "主线程再按复合 ID 核对集合", "初次错误和修正重试分别记一次", "修正不覆盖原 fail", "零调用 N/A", "tool-call-scoring.md", "工具遵循率=", "设计遵循率=", "设计遵循通过案例占比", "audit-brief.json", "历史职责", "focus/exclusions", "实际独立目的", "思考标签不是", "必要分页", "execution 引用未收尾证据", "禁止 completion_gate/smoothness", "verify-spec", "verify-citations", "report-ready 仍占槽"):
+        for rule in ("全部调用索引", "calls 无缺项", "主线程再按复合 ID 核对集合", "初次错误和修正重试分别记一次", "修正不覆盖原 fail", "零调用 N/A", "tool-call-scoring.md", "工具遵循率=", "设计遵循率=", "设计遵循通过案例占比", "audit-brief.json", "历史职责", "focus/exclusions", "实际独立目的", "思考标签不是", "必要分页", "design 引用未续页证据", "禁止 completion_gate/smoothness", "verify-spec", "verify-citations", "report-ready 仍占槽"):
             self.assertIn(rule, rules)
         self.assertNotIn("工具正确使用率=", rules)
         scoring = next(e for e in snapshot["files"] if e["path"] == "skill/references/tool-call-scoring.md")
         self.assertEqual(scoring["sha256"], hashlib.sha256((skill / "references/tool-call-scoring.md").read_bytes()).hexdigest())
         self.assertTrue(all("demo_data(version=4)" in e["derived_from"] for e in snapshot["files"] if e["path"] in ("worker-report-example.json", "report-contract.json")))
-        self.assertIn("tool_usage", contract["required_check_ids"])
+        self.assertEqual(set(contract["required_check_ids"]), {"identity", "design", "tool_usage"})
         self.assertNotIn("completion_gate", contract["required_check_ids"])
         self.assertNotIn("smoothness", contract["required_check_ids"])
         self.assertEqual((runtime / "skill/templates/nested/fixture.bin").read_bytes(), b"\x00anonymous\xff")
@@ -280,10 +283,14 @@ class PrepareTests(unittest.TestCase):
             self.assertTrue({"input-rejected-then-fixed", "custom-dimension-fails", "semantic-error-tool-success",
                              "non-input-error", "unfinished-required-query"}.issubset(by_id))
             self.assertEqual([c["status"] for c in by_id["input-rejected-then-fixed"]["tool_usage_review"]["calls"]], ["fail", "pass"])
-            self.assertEqual(by_id["unfinished-required-query"]["verdict"]["execution"], "fail")
+            pagination = by_id["unfinished-required-query"]
+            self.assertEqual(pagination["verdict"], {"design": "fail"})
+            self.assertEqual(pagination["check_statuses"], {"identity": "pass", "design": "fail", "tool_usage": "pass"})
+            self.assertTrue(all(c["status"] == "pass" for c in pagination["tool_usage_review"]["calls"]))
             for example in axes:
                 self.assertEqual(set(example), {"id", "description", "verdict", "check_statuses", "tool_usage_review", "dimensions", "classification"})
-                self.assertEqual(set(example["verdict"]), {"design", "execution"})
+                self.assertEqual(set(example["verdict"]), {"design"})
+                self.assertEqual(set(example["check_statuses"]), {"identity", "design", "tool_usage"})
                 self.assertNotIn("completion_gate", example["check_statuses"])
                 self.assertNotIn("smoothness", example["check_statuses"])
                 self.assertEqual(set(example["tool_usage_review"]), {"inventory_complete", "calls"})
@@ -383,11 +390,27 @@ class PrepareTests(unittest.TestCase):
                  "focus": ["匿名用户确认范围"], "exclusions": ["匿名用户确认排除"],
                  "design_sources": [{"source": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()} for path in (design, extra)],
                  "checks": [{"id": key, "standard": "用户确认的匿名标准 " + key}
-                            for key in ("identity", "design", "tool_usage", "execution", "approved-check")],
+                            for key in ("identity", "design", "tool_usage", "approved-check")],
                  "dimensions": [{"id": "approved-" + kind, "name": "匿名自定义" + kind, "standard": "匿名标准 " + kind,
                                  "applicability": "匿名适用范围", "kind": kind, "scale": {"min": -7, "max": -2} if kind == "score" else None}
                                 for kind in ("binary", "score", "count", "ratio")]}
         return self.dump("approved/audit-spec.json", value), value
+
+    def test_new_freeze_rejects_execution_but_historical_spec_remains_readable(self):
+        spec_path, historical = self.approved_spec()
+        historical["checks"].append({"id": "execution", "standard": "历史确认的流程完成标准"})
+        spec_path = self.dump("approved/audit-spec.json", historical)
+        original_bytes = spec_path.read_bytes()
+        module = prepare.audit_spec_module()
+        digest = module.spec_hash(historical)
+        self.assertEqual(module.verify_spec_file(spec_path, digest), historical)
+        run = self.root / "rejected-legacy-run"
+        result = self.cli("freeze", "--skill-root", SKILL_ROOT, "--run-dir", run, "--audit-spec", spec_path)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("execution", result.stderr)
+        self.assertIn("历史读取与重渲染", result.stderr)
+        self.assertFalse(run.exists())
+        self.assertEqual(spec_path.read_bytes(), original_bytes)
 
     def freeze_spec(self, motif_type="agent"):
         spec_path, spec = self.approved_spec(motif_type)

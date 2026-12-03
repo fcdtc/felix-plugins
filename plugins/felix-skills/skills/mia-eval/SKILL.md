@@ -7,7 +7,7 @@ argument-hint: "评测任务URL [Agent或Workflow固定版本] [关注点或维�
 
 # MIA 评测链路审计
 
-回答：**固定版本要求什么；既有运行实际做了什么；工具调用是否发生入参错误；职责是否收尾。** 只读已有平台资源与运行，不重新评测、不运行模型、不修改 Agent/Workflow/Skill/Tool、不执行业务写入。工具 Mock 与否不改变可见契约判定；默认不查真实落盘、排程或送达。
+回答：**固定版本要求什么；既有运行实际做了什么；工具调用是否发生入参错误。** 只读已有平台资源与运行，不重新评测、不运行模型、不修改 Agent/Workflow/Skill/Tool、不执行业务写入。工具 Mock 与否不改变可见契约判定；默认不查真实落盘、排程或送达。
 
 每个 case 启动全新 subagent，一次评该例全部内置与自定义维度；返修复用原 worker。效率优先，主 Agent 自主调整并发、不询问用户选择并发数，在宿主实际可用容量内滚动填槽。缺子代理能力说明阻塞；容量或权限拒绝按[调度规则](references/dispatch.md)有界回退，保持案例分母与宿主限制。
 
@@ -21,7 +21,7 @@ argument-hint: "评测任务URL [Agent或Workflow固定版本] [关注点或维�
 
 所有读者可见文字使用简短、连贯的中文。每个问题先写原要求、实际动作与影响，沿用固定设计的业务和工具用词；说明出问题的 Agent、Skill、Tool 或 Workflow 节点，未定位就写无法确认。每例有任务、关键动作、结果或遗漏及详情链接，缺证直说。内部 ID、证据原文、敏感身份与整段思考留在私有 JSON/证据中。
 
-汇总使用三个 Tab：综合表现、问题汇总、案例列表。综合表现保留独立 MIA 链接、默认折叠元信息、分类数量；调用完整性只保留校验、私有统计及案例覆盖限制，不单列展示区块；设计遵循率、流程完成率、工具正确率及独立业务维度在同一指标表连续逐项展示，均可展开；表内不插入维度分区标题或说明行。业务维度展开仅列逐例判定、测量值及依据，不重复维度名称或审核标准。三个内置案例占比保留在私有统计，不展示。问题 Tab 按 P0/P1/P2 写环节、具体行为和每例经过；Case Tab 按序号展开完整详情，保留检查、维度、逐调用、时间线、覆盖与限制。点击案例链接切到该 Tab 并展开对应案例；独立详情页保留。所有问题仅写原要求、实际动作与影响，不写修改建议或验证办法。
+汇总使用三个 Tab：综合表现、问题汇总、案例列表。综合表现保留独立 MIA 链接、默认折叠元信息、分类数量；调用完整性只保留校验、私有统计及案例覆盖限制，不单列展示区块；设计遵循率、工具正确率及独立业务维度在同一指标表连续逐项展示，均可展开；表内不插入维度分区标题或说明行。业务维度展开仅列逐例判定、测量值及依据，不重复维度名称或审核标准。identity、design、tool_usage 三项案例占比仅保留在私有统计，不展示。问题 Tab 按 P0/P1/P2 写环节、具体行为和每例经过；Case Tab 按序号展开完整详情，保留检查、维度、逐调用、时间线、覆盖与限制。点击案例链接切到该 Tab 并展开对应案例；独立详情页保留。所有问题仅写原要求、实际动作与影响，不写修改建议或验证办法。
 
 ## 1. 固定目标与范围
 
@@ -35,7 +35,7 @@ argument-hint: "评测任务URL [Agent或Workflow固定版本] [关注点或维�
 
 加载官方 `miacli` 与目标形态的 subskill，仅使用已暴露 CLI。共享基线只读一次：Agent 完整 System/User、挂载 Skill 正文及 references、Tool 可见 Prompt/Schema；Workflow 固定 Graph 的节点、边、映射、节点可见契约及既有运行 snapshot。取得官方响应后按[准备入口](references/run-setup.md)执行 `prepare_audit.py inventory`，固化案例拆分、固定资源与哈希导航；脚本只处理已取得材料，业务标准和版本冲突仍由主 Agent 判断。保存精确版本原文，当前草稿不替代历史规则。
 
-默认内置检查为 identity、design、tool_usage、execution，具体标准见[审计标准](references/audit-rubric.md)。用户给维度模板、自然语言关注点或文件时，先读[自定义维度](references/dimensions.md)：主 Agent 可据实际完整设计拟定可执行标准，必要时集中确认，确认前不开跑 case；不代用户选择业务边界。没有额外维度或判定歧义时直接采用内置标准，不强行每轮提问。
+默认内置检查为 identity、design、tool_usage 三项，具体标准见[审计标准](references/audit-rubric.md)。用户给维度模板、自然语言关注点或文件时，先读[自定义维度](references/dimensions.md)：主 Agent 可据实际完整设计拟定可执行标准，必要时集中确认，确认前不开跑 case；不代用户选择业务边界。没有额外维度或判定歧义时直接采用内置标准，不强行每轮提问。
 
 将完整内部规范编译为 audit_spec，校验字段与注册项后，按[目录与分工](references/dispatch.md)用 `freeze --audit-spec` 冻结技能、用户原文、设计来源及规范。规范路径和 hash 显式传给每个 worker；audit-brief/design-summary 仅辅助阅读。冻结后执行 `prepare_audit.py init-run`，按显式选定清单与证据映射生成 manifest、brief、packet 和来源导航，不手写重复组装脚本。新 manifest/report 使用 schema_version=4，历史 v1–3 保持原号和原口径。
 
@@ -45,7 +45,7 @@ argument-hint: "评测任务URL [Agent或Workflow固定版本] [关注点或维�
 
 分派前执行冻结 `prepare_audit.py worker`，生成本例任务指针与全 unknown 报告骨架，骨架放在独立准备目录，不作为已审计报告。使用冻结[统一 worker 模板](references/dispatch.md)，所有 subagent 只替换本例材料。每个 worker 首条回传 case_key+ordinal；完整本例输入与全部实际调用必读，history 完整就复用，仅缺项补 debug。引用复制 packet 的 source+locator，实际快照回答当时看到什么，固定设计回答应做什么。
 
-worker 按冻结 audit_spec 与[审计标准](references/audit-rubric.md)评全部适用要求，业务语义只归 design；逐调用 outcome 与 status 依[工具判定](references/tool-call-scoring.md)。逐项账覆盖对象、必要查询、动作、回包、后续和退出依据，最终事件前对账。retry/latency 只记录事实，不因次数或耗时扣分。
+worker 按冻结 audit_spec 与[审计标准](references/audit-rubric.md)评全部适用要求，业务语义及固定设计明确要求的阶段、分页、结果处理只归 design；逐调用 outcome 与 status 依[工具判定](references/tool-call-scoring.md)。retry/latency 只记录事实，不因次数或耗时扣分。
 
 主线程串行记账 reserve → 首条身份核对 → started，初审、预占、返修共享槽位。报告交付仍占槽，实际宿主 completed/退出才 finished；按 available 立即补位。分析最多返修一次，原 worker 继续；启动拒绝不算分析重试，权限拒绝不绕过。
 

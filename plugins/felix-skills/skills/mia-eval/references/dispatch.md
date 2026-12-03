@@ -103,7 +103,7 @@ manifest={RUN_DIR}/manifest.json
 
 1. 首条回传case_key+ordinal，继续工作无需等待。运行verify-spec --spec <冻结规范> --snapshot <快照>，核对显式hash与manifest。读同一冻结规范、统一规则文件、contract/example/axis-examples、manifest本例、brief及SKILL“报告表达”。审计全部内置与自定义维度，不接收其他case结论或主线程预判；先独立判断再对照人工评论。
 2. 读完整本例输入和全部实际调用。Agent已有history完整字段直接复用，只补packet列出的缺项debug；必要时用冻结prepare packet产生新目录。Workflow只读官方get/debug-result既有session，用冻结workflow_packet.py --source --cycles-pointer --graph-id --session-id --tool-map --out生成真实节点包；完整分页后才--complete，LLM内部trace不可读/未确认加--internal-calls-unavailable。先读acquisition.md的Workflow包规则，不能把所有节点当工具或伪造message/tool_call ID。思考与累计Prompt按必要定位读，不重拉共享设计。
-3. 对全部audit_spec.checks逐项填expected/observed/status与规则、执行引用；恰好包含注册ID，不增删。identity/design/tool_usage/execution各自判断。业务前置、分页、对象语义、误读等归design，不连带调用fail。逐项账覆盖必要查询、对象、动作、回包、后续及最终事件退出依据。
+3. 对全部audit_spec.checks逐项填expected/observed/status与规则、执行引用；恰好包含注册ID，不增删。identity/design/tool_usage各自判断。固定设计明确要求的阶段、分页、结果处理，以及业务前置、对象语义、误读等归design，不另加通用收尾要求，不连带调用fail。
 4. 读冻结references/tool-call-scoring.md。tool_usage_review.calls覆盖全部packet已知调用复合ID集合与顺序，不只比数量；outcome决定status，初错与实际retry分别保留。input_rejected必须证实Agent入参拒绝，服务超时等non_input_error为pass另记运行失败，原因不明/无回包为unknown。清单不全明确标识，已知调用无缺项，不造未发生调用。
 5. 读冻结references/dimensions.md与check-statistics.md。dimensions恰好覆盖全部注册ID，按kind与已确认量表填id/status/reason/value/evidence_refs；unknown适用不能NA。自定义结果不混设计分母或整体分类，retry/latency只记事实，不设权重总分。
 6. evidence_index引用直接复制packet的source+locator，按input-index核实根类型。verify-citations解析引用与hash，unchecked来源仍定点人工核对。JSON为schema_version=4，保存audit_spec_sha256及本例packet_index绝对路径，全部注册项、必要消息与已知calls通过冻结case校验后渲染。使用原样冻结输出，不自行编写页面或修改成品HTML；主线程site直接读取JSON生成最终三Tab报告。
@@ -111,7 +111,7 @@ manifest={RUN_DIR}/manifest.json
 python3 -I -B "{FROZEN_SKILL_ROOT}/scripts/prepare_audit.py" verify-citations --packet "{packet_index}" --report "{RUN_DIR}/reports/{case_key}.json" --snapshot "{RUN_DIR}/runtime/snapshot.json"
 python3 -I -B "{FROZEN_SKILL_ROOT}/scripts/render_report.py" case --manifest "{RUN_DIR}/manifest.json" --report "{RUN_DIR}/reports/{case_key}.json" --packet "{packet_index}" --audit-spec "{RUN_DIR}/runtime/audit-spec.json" --out "{RUN_DIR}/review-pages/cases/{case_key}.html"
 
-报错修真实字段/定位，缺证保持unknown。交付四项结论、自定义结果、重要问题/缺口、JSON/HTML路径和校验结果。完成标准：注册checks/dimensions无未知或重复ID，已知调用与必要消息无缺项或缺口明确，引用有效、HTML存在。报告交付不代表宿主退出，主线程以实际completed释放槽位。
+报错修真实字段/定位，缺证保持unknown。交付三项结论、自定义结果、重要问题/缺口、JSON/HTML路径和校验结果。完成标准：注册checks/dimensions无未知或重复ID，已知调用与必要消息无缺项或缺口明确，引用有效、HTML存在。报告交付不代表宿主退出，主线程以实际completed释放槽位。
 ```
 
 ## 核验、归并与汇总

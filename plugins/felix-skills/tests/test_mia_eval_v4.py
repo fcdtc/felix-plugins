@@ -1,4 +1,4 @@
-"""四维审计、非语义工具口径及自定义维度门禁；全为离线匿名证据。"""
+"""三项内置审计、历史四项兼容及自定义维度门禁；全为离线匿名证据。"""
 import argparse
 import copy
 import importlib.util
@@ -23,6 +23,23 @@ renderer = module("render_report")
 prepare = module("prepare_audit")
 
 
+def register_historical_execution(manifest, reports):
+    """构造匿名旧四项 v4；只用于历史读取回归，不调用新 freeze。"""
+    standard = "历史确认的全部适用职责有结果或合法退出依据"
+    manifest["audit_spec"]["checks"].append({"id": "execution", "standard": standard})
+    manifest["audit_scope"]["completion_criteria"] = [standard]
+    digest = renderer.audit_spec_hash(manifest["audit_spec"])
+    manifest["audit_spec_sha256"] = digest
+    for case in manifest["cases"]:
+        case["required_check_ids"] = list(case["required_check_ids"]) + ["execution"]
+    for key, report in reports.items():
+        status = "fail" if key == "pass" else "pass"
+        report["audit_spec_sha256"] = digest
+        report["verdict"]["execution"] = status
+        report["checks"].append({"id": "execution", "requirement": standard, "expected": "满足历史确认标准",
+                                 "observed": "匿名历史流程证据", "status": status, "evidence_refs": ["e-result"]})
+
+
 class V4Tests(unittest.TestCase):
     def setUp(self):
         self.manifest, self.reports, self.synthesis = renderer.demo_data(version=4)
@@ -38,22 +55,91 @@ class V4Tests(unittest.TestCase):
         for report in self.reports.values():
             report["audit_spec_sha256"] = digest
 
-    def test_current_demo_is_four_checks_three_classes_and_no_old_dimensions(self):
+    def test_current_demo_is_three_checks_three_classes_and_no_completion_fields(self):
         self.validate()
-        self.assertEqual(set(renderer.required_checks(self.manifest)), {"identity", "design", "tool_usage", "execution"})
+        self.assertEqual(set(renderer.required_checks(self.manifest)), {"identity", "design", "tool_usage"})
+        self.assertEqual(renderer.verdict_axes(self.manifest), ("design",))
+        self.assertEqual({c["id"] for c in self.manifest["audit_spec"]["checks"]}, {"identity", "design", "tool_usage"})
+        self.assertNotIn("completion_criteria", self.manifest["audit_scope"])
+        self.assertNotIn("execution", json.dumps(self.manifest))
         stats = renderer.audit_statistics(self.manifest, self.reports)
         self.assertEqual(stats["statistics_schema_version"], 3)
         self.assertEqual(stats["counts"], {"pass": 2, "fail": 1, "insufficient": 1})
         self.assertNotIn("smooth_rate", stats)
-        self.assertEqual(set(stats["case_axes"]), {"identity", "design", "tool_usage", "execution"})
+        self.assertEqual(set(stats["case_axes"]), {"identity", "design", "tool_usage"})
+        self.assertEqual((stats["design_adherence"]["total"], stats["design_adherence"]["pass"]), (12, 10))
+        self.assertNotIn("execution", json.dumps(stats))
+        self.assertNotIn("流程完成率", json.dumps(stats, ensure_ascii=False))
         for report in self.reports.values():
             renderer.validate_case(report, self.manifest)
             self.assertNotIn("struggles", report)
             self.assertNotIn("smoothness", report["verdict"])
-            self.assertEqual(len(report["checks"]), 4)
+            self.assertEqual(len(report["checks"]), 3)
+            self.assertEqual(set(report["verdict"]), {"design"})
+            self.assertNotIn("execution", json.dumps(report))
+            self.assertNotIn("completion_criteria", json.dumps(report))
+        self.assertTrue(all(set(c["required_check_ids"]) == {"identity", "design", "tool_usage"} for c in self.manifest["cases"]))
         for page in (renderer.render_case(self.manifest, self.report), renderer.render_summary(self.manifest, self.reports, self.synthesis, set())):
-            for deleted in ("结束时机", "是否提前结束", "执行顺畅性", "过程挣扎", "恢复/挣扎"):
+            for deleted in ("流程完成率", "流程收尾标准", "流程完成：", "任务是否处理完", "结束时机", "是否提前结束", "执行顺畅性", "过程挣扎", "恢复/挣扎"):
                 self.assertNotIn(deleted, page)
+
+    def test_current_example_has_no_completion_verdict_or_criteria(self):
+        manifest, report = renderer.example_for_spec(self.manifest["audit_spec"])
+        renderer.validate_manifest(manifest)
+        renderer.validate_case(report, manifest)
+        self.assertEqual(report["verdict"], {"design": "pass"})
+        self.assertNotIn("execution", json.dumps((manifest, report)))
+        self.assertNotIn("completion_criteria", json.dumps((manifest, report)))
+
+    def test_historical_execution_fields_cannot_leak_into_current_reports(self):
+        for field in ("verdict", "checks", "audit_scope"):
+            with self.subTest(field=field):
+                manifest, reports, _ = renderer.demo_data(version=4)
+                report = reports["pass"]
+                if field == "verdict":
+                    report["verdict"]["execution"] = "pass"
+                elif field == "checks":
+                    report["checks"].append(dict(report["checks"][0], id="execution"))
+                else:
+                    manifest["audit_scope"]["completion_criteria"] = ["旧流程收尾标准"]
+                with self.assertRaises(renderer.ContractError):
+                    renderer.validate_manifest(manifest)
+                    renderer.validate_case(report, manifest)
+
+    def test_required_pagination_violation_only_fails_design(self):
+        next(c for c in self.report["checks"] if c["id"] == "design").update(
+            status="fail", observed="固定设计要求查完，next_cursor 非空、可续页且无同范围完整替代，实际未续页")
+        self.report["verdict"]["design"] = "fail"
+        self.validate()
+        self.assertEqual(self.report["verdict"], {"design": "fail"})
+        self.assertEqual({c["id"]: c["status"] for c in self.report["checks"]},
+                         {"identity": "pass", "design": "fail", "tool_usage": "pass"})
+        self.assertEqual(renderer.assess(self.manifest, self.report)[0], "fail")
+        tools = renderer.tool_adherence_stats(self.manifest, {"pass": self.report})
+        self.assertEqual((tools["total"], tools["pass"], tools["fail"]), (1, 1, 0))
+        axes = renderer.audit_statistics(self.manifest, {"pass": self.report})["case_axes"]
+        self.assertNotIn("execution", axes)
+
+    def test_historical_four_check_v4_preserves_verdict_and_statistics(self):
+        register_historical_execution(self.manifest, self.reports)
+        before = copy.deepcopy((self.manifest, self.reports))
+        digest = self.manifest["audit_spec_sha256"]
+        renderer.validate_manifest(self.manifest)
+        for report in self.reports.values():
+            renderer.validate_case(report, self.manifest)
+        self.assertEqual(renderer.verdict_axes(self.manifest), ("design", "execution"))
+        self.assertEqual(renderer.required_checks(self.manifest), {"identity", "design", "tool_usage", "execution"})
+        self.assertEqual(renderer.assess(self.manifest, self.reports["pass"])[0], "fail")
+        stats = renderer.audit_statistics(self.manifest, self.reports)
+        self.assertEqual(stats["statistics_schema_version"], 3)
+        self.assertEqual(stats["counts"], {"pass": 1, "fail": 2, "insufficient": 1})
+        self.assertEqual((stats["design_adherence"]["total"], stats["design_adherence"]["pass"]), (16, 13))
+        completion = stats["case_axes"]["execution"]
+        self.assertEqual((completion["pass"], completion["fail"], completion["unknown"], completion["total"], completion["rate"]),
+                         (2, 1, 1, 4, "50.0%"))
+        self.assertIn("流程完成率", renderer.render_summary(self.manifest, self.reports, self.synthesis, set()))
+        self.assertEqual((self.manifest, self.reports), before)
+        self.assertEqual(renderer.audit_spec_hash(self.manifest["audit_spec"]), digest)
 
     def test_outcome_controls_tool_status_without_semantics(self):
         call = self.report["tool_usage_review"]["calls"][0]
@@ -88,7 +174,10 @@ class V4Tests(unittest.TestCase):
         counts = renderer.tool_adherence_stats(self.manifest, {"fail": report})
         self.assertEqual((counts["total"], counts["pass"], counts["fail"]), (2, 1, 1))
         self.assertEqual(renderer.assess(self.manifest, report)[0], "fail")
-        self.assertEqual(report["verdict"]["execution"], "pass")
+        self.assertEqual(report["verdict"], {"design": "pass"})
+        self.assertEqual([c["status"] for c in report["tool_usage_review"]["calls"]], ["fail", "pass"])
+        self.assertEqual(next(c["status"] for c in report["checks"] if c["id"] == "tool_usage"), "fail")
+        self.assertNotIn("execution", {c["id"] for c in report["checks"]})
 
     def test_unknown_zero_and_missing_call_inventory_are_distinct(self):
         self.report["tool_usage_review"] = {"inventory_complete": True, "calls": []}
@@ -246,6 +335,57 @@ class V4CommandTests(unittest.TestCase):
         self.assertIn("自定义 dimensions/custom_dimension 发现完全独立", rules)
         self.assertIn("success/no_error/input_rejected/non_input_error/unknown", rules)
         self.assertEqual(contract["enums"]["call.outcome"], ["success", "no_error", "input_rejected", "non_input_error", "unknown"])
+
+    def test_historical_frozen_four_check_v4_validates_and_rerenders_without_migration(self):
+        # 把匿名 demo 文件组装成既有四项快照；历史夹具不调用已禁用的四项 freeze。
+        runtime = self.demo / "audit/runtime"
+        manifest_path = self.demo / "manifest.json"
+        manifest = renderer.load_json(manifest_path)
+        reports = {p.stem: renderer.load_json(p) for p in (self.demo / "reports").glob("*.json")}
+        register_historical_execution(manifest, reports)
+        frozen = manifest["audit_spec"]
+        source_path = runtime / "scope/audit-spec-source.json"
+        original = renderer.load_json(source_path)
+        original["checks"] = copy.deepcopy(frozen["checks"])
+        example, contract = prepare.report_contract(renderer, (ROOT / "scripts/render_report.py").read_bytes(), frozen)
+        self.assertEqual(contract["object_fields"]["case.verdict"], ["design", "execution"])
+        self.assertEqual(contract["enums"]["execution"], ["pass", "fail", "unknown"])
+        for path, value in ((runtime / "audit-spec.json", frozen), (source_path, original),
+                            (runtime / "worker-report-example.json", example), (runtime / "report-contract.json", contract),
+                            (manifest_path, manifest)):
+            path.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
+        for key, report in reports.items():
+            (self.demo / "reports" / (key + ".json")).write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        snapshot_path = runtime / "snapshot.json"
+        snapshot = renderer.load_json(snapshot_path)
+        snapshot["audit_spec_sha256"] = renderer.audit_spec_hash(frozen)
+        snapshot["audit_spec_source_sha256"] = renderer.audit_spec_hash(original)
+        for entry in snapshot["files"]:
+            body = (runtime / entry["path"]).read_bytes()
+            entry.update(sha256=prepare.sha256(body), size_bytes=len(body))
+            if entry["path"] == "audit-spec.json":
+                entry.update(source_spec_sha256=snapshot["audit_spec_source_sha256"], audit_spec_sha256=snapshot["audit_spec_sha256"])
+        snapshot_path.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf-8")
+        before = {p: p.read_bytes() for p in self.demo.rglob("*.json")}
+        verified = prepare.verify_spec_command(argparse.Namespace(spec=str(runtime / "audit-spec.json"), snapshot=str(snapshot_path)))
+        self.assertEqual(verified["audit_spec_sha256"], snapshot["audit_spec_sha256"])
+        case = renderer.case_command(self.args())
+        self.assertEqual(case["status"], "fail")
+        self.assertEqual(case["citation_verification"]["unchecked"], [])
+        out = self.root / "historical-rerender"
+        result = subprocess.run([sys.executable, "-I", "-B", str(ROOT / "scripts/render_report.py"), "site",
+                                 "--manifest", str(manifest_path), "--reports-dir", str(self.demo / "reports"),
+                                 "--synthesis", str(self.demo / "synthesis.json"), "--audit-spec", str(runtime / "audit-spec.json"),
+                                 "--out", str(out / "index.html")], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        stats = json.loads(result.stdout)
+        expected = renderer.audit_statistics(manifest, reports)
+        for key in ("statistics_schema_version", "counts", "case_axes", "design_adherence", "tool_adherence", "dimensions"):
+            self.assertEqual(stats[key], expected[key])
+        self.assertEqual(stats["case_axes"]["execution"]["rate"], "50.0%")
+        self.assertIn("流程完成率", (out / "index.html").read_text(encoding="utf-8"))
+        self.assertEqual(renderer.load_json(out / "statistics.json"), stats)
+        self.assertTrue(all(path.read_bytes() == body for path, body in before.items()))
 
     def test_case_cli_enforces_spec_snapshot_packet_and_refs(self):
         result = renderer.case_command(self.args())

@@ -101,7 +101,7 @@ class CitationBridgeTests(unittest.TestCase):
                 'target': {'motif_type': 'agent', 'motif_id': 'anonymous-motif', 'agent_id': 'anonymous-agent', 'graph_id': '', 'version': 'draft'},
                 'focus': ['匿名确认范围'], 'exclusions': [],
                 'design_sources': [{'source': str(design), 'sha256': hashlib.sha256(design.read_bytes()).hexdigest()}],
-                'checks': [{'id': key, 'standard': '匿名用户确认标准 ' + key} for key in ('identity', 'design', 'tool_usage', 'execution')],
+                'checks': [{'id': key, 'standard': '匿名用户确认标准 ' + key} for key in ('identity', 'design', 'tool_usage')],
                 'dimensions': []}
         source = self.write('approved-spec.json', spec)
         prepare_script = SCRIPT.with_name('prepare_audit.py')

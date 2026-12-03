@@ -81,8 +81,10 @@ class PresentationTests(unittest.TestCase):
         page = self.page()
         metrics = page.split('id="audit-metrics-table"', 1)[1].split('<div id="issues"', 1)[0]
         labels = re.findall(r'class="metric-name">([^<]+)</span>', metrics)
-        self.assertEqual(labels, ["设计遵循率", "流程完成率", "已知调用正确率"] +
+        self.assertEqual(labels, ["设计遵循率", "已知调用正确率"] +
                          [d["name"] for d in self.manifest["audit_spec"]["dimensions"]])
+        self.assertNotIn("流程完成率", page)
+        self.assertNotIn("execution", before["case_axes"])
         for removed in ("业务审核维度", "每项独立统计，展开查看逐例结果与依据", "metric-section-row"):
             self.assertNotIn(removed, page)
         self.assertEqual(renderer.audit_statistics(self.manifest, self.reports), before)
@@ -215,6 +217,11 @@ class FirstPassReportTests(unittest.TestCase):
         self.assertIn('tabindex="-1">案例列表</button>', page)
         self.assertIn('data-metric-target="metric-detail-dimension-recommendation-evidence"', page)
         self.assertNotIn("修改建议与回归验证", page)
+        for removed in ("流程完成率", "流程收尾标准", "任务是否处理完"):
+            self.assertNotIn(removed, page)
+            self.assertTrue(all(removed not in p.read_text() for p in (out / "cases").glob("*.html")))
+        self.assertNotIn("execution", json.dumps(stored))
+        self.assertNotIn("completion_criteria", json.dumps(stored))
         self.assertTrue((self.frozen / "templates/case-body.html").is_file())
         self.assertTrue(all(p.read_bytes() == data for p, data in before.items()))
         info = renderer.load_json(out / "render-manifest.json")

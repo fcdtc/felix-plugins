@@ -12,7 +12,7 @@
 按 1–5 分评价操作步骤是否能直接照做：1 为无法操作，3 为基本可用，5 为完整清楚。
 ```
 
-没有额外维度或影响判定的歧义时，直接采用内置四项标准。明确的用户标准原样保留；自然语言只有关注方向时，由主 Agent 读取实际固定 motif 的完整设计，拟定可执行标准，必要时一次集中确认。确认前可以只读取证、定位版本、整理资料，不开跑 case。业务边界、成功线、权重或分值含义由用户决定，主 Agent 不替用户补定。
+没有额外维度或影响判定的歧义时，直接采用 identity、design、tool_usage 三项内置标准。明确的用户标准原样保留；自然语言只有关注方向时，由主 Agent 读取实际固定 motif 的完整设计，拟定可执行标准，必要时一次集中确认。确认前可以只读取证、定位版本、整理资料，不开跑 case。业务边界、成功线、权重或分值含义由用户决定，主 Agent 不替用户补定。
 
 ## 从关注点形成可执行标准
 
@@ -30,7 +30,7 @@
 - target：motif_type（agent/workflow）、motif_id、agent_id、graph_id、version；Agent 的 agent_id 非空、graph_id 为空，Workflow 相反。
 - focus、exclusions：本轮关注与排除。
 - design_sources：`{source, sha256}` 数组，指向精确固定版本原文；原始用户口径通过 freeze 的 scope 文件保存。
-- checks：`{id, standard}` 数组，含 identity/design/tool_usage/execution 与全部已注册内置细项。每份报告恰好出现所有注册项，standard 可含明确条件。
+- checks：`{id, standard}` 数组，新规范含 identity/design/tool_usage 与全部已注册内置细项。每份报告恰好出现所有注册项，standard 可含明确条件；固定设计明确要求的阶段、分页及结果处理归 design，不另注册通用职责收尾检查。
 - dimensions：`{id, name, standard, applicability, kind, scale}` 数组。kind 为 binary/score/count/ratio；score 的 scale 为 `{min, max}`，其余 scale=null。适用条件和数值含义来自已确认标准。
 
 规范整体冻结为 `runtime/audit-spec.json`，hash 写入 manifest.audit_spec_sha256 和每份报告，manifest.audit_spec 保存完整规范。内部结构、路径与 hash 不增加用户输入负担。

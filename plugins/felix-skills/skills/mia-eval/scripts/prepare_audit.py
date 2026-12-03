@@ -547,7 +547,7 @@ def report_contract(renderer, source, audit_spec=None):
             "设计遵循率=全部 checks 的 pass 条数/全部 checks 条数，不筛检查 ID 或类型、不平均各 case；零 checks 为 N/A。设计遵循通过案例占比单独按 case 统计。",
             "先读 runtime/audit-spec.json，以它为唯一评测规范；可选 baseline/audit-brief.json 只作导航。统一规范来自用户确认，冻结和结构校验绝不能代替用户确认；design_summary 指向历史职责；focus/exclusions 限定本次可检查内容。引用领域原规则前核对适用范围，显式排除的细则不扣分。",
             "新增主动事项依据实际独立目的、额外内容和生成/push 参数；任务介绍、原交付说明及通知规则允许的有据关怀按原通知职责判断，思考标签不是新增或发送证据。",
-            "逐项账包含适用查询、安排评估、生产及通知阶段；必要分页仍可续且无同范围完整替代时，execution 引用未收尾证据，不推测隐藏页具体遗漏。schema4 禁止 completion_gate/smoothness 固定检查。",
+            "设计明确要求的查询、安排评估、生产及通知阶段逐项归 design；必要分页仍可续且无同范围完整替代时，design 引用未续页证据，不推测隐藏页具体遗漏。schema4 禁止 completion_gate/smoothness 固定检查。",
             "audit_spec_sha256 必须与冻结规范 canonical hash 一致；checks 必须逐项覆盖 registered_checks，不能新增/漏项或另编标准。",
             "dimensions 结果固定 id/status/reason/value/evidence_refs，仅覆盖规范注册维度；名称、标准、适用范围及 score 量尺来自统一规范，不保留 demo 自定义维度。binary 状态 pass/fail/unknown/not_applicable 且 value 永远 null；其他 kind 状态 measured/unknown/not_applicable，unknown/not_applicable 的 value 为 null。",
             "dimensions[].value 为 number/object/null：score 的 measured value 必须在有限 scale.min/max 范围内（允许负值），不擅设达标阈值；count 是非负整数；ratio 保留非负有限 numerator/denominator 对象，零分母显示 N/A。",
@@ -563,7 +563,7 @@ def report_contract(renderer, source, audit_spec=None):
             "evidence_refs 引用本报告 evidence_index；非 unknown 检查、confirmed 发现与已判定维度必须有引用；schema4 无 struggles 字段。",
             "metrics 与 duration_ms 未提供用 null；已提供须非负有限数值，不能用 bool。",
             "thinking 缺失不阻断通过；baseline/trace 不完整、必要检查或判定 unknown 不能认领通过。",
-            "终态正常不等于流程完成；工具 Mock 不等于 Agent 失败。分类/比率由固定 renderer 重算。",
+            "工具 Mock 不等于 Agent 失败。分类/比率由固定 renderer 重算。",
         ],
     }
     example = reports["pass"]
@@ -579,6 +579,8 @@ def report_contract(renderer, source, audit_spec=None):
         if audit_spec["target"]["motif_type"] == "workflow":
             contract["object_fields"]["case.tool_usage_review.calls[]"] = [
                 "session_id", "exec_cycle", "node_id", "tool_name", "status", "outcome", "reason", "evidence_refs"]
+    for key in renderer.verdict_axes(manifest):
+        contract["enums"][key] = ["pass", "fail", "unknown"]
     return example, contract
 
 
@@ -603,6 +605,8 @@ def freeze_command(args):
         require(run != spec_path and run not in spec_path.parents, "确认规范源不允许位于 RUN_DIR 内")
         module = audit_spec_module()
         audit_spec = module.verify_spec_file(spec_path)
+        require("execution" not in {check["id"] for check in audit_spec["checks"]},
+                "新审计规范已移除 execution；旧四项规范仅支持历史读取与重渲染")
         design_paths = [physical_path(item["source"]) for item in audit_spec["design_sources"]]
         require(all(run != path and run not in path.parents for path in design_paths), "设计来源不允许位于 RUN_DIR 内")
     sources = files + scopes + ([spec_path] if spec_path is not None else []) + design_paths

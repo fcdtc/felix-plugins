@@ -53,14 +53,14 @@ python3 -I -B "$FROZEN_SKILL_ROOT/scripts/prepare_audit.py" init-run \
   --evidence-map "$SOURCE_DIR/evidence-map.json"
 ```
 
-metadata 的全部字段为 title、task_url、generated_at、scope_complete（bool）、scope_note、agent_purpose、completion_criteria（字符串数组）、cli_context（字符串）。其中 scope_complete=false 可以明确保留范围缺口，true 必须与 inventory 和 packet 可核验覆盖一致；该字段表示显式选定范围，不擅自扩大到任务全状态。
+新规范 metadata 的全部字段为 title、task_url、generated_at、scope_complete（bool）、scope_note、agent_purpose、cli_context（字符串）。其中 scope_complete=false 可以明确保留范围缺口，true 必须与 inventory 和 packet 可核验覆盖一致；该字段表示显式选定范围，不擅自扩大到任务全状态。
 
 evidence-map 为数组，项是 `{case_key, history?, debug?, packet_index?}`，debug 为路径数组：
 
 - Agent 有 history 就复制原字节并复用 packet_command 生成 evidence/<key>/packet-001，只消费显式 debug。无 history 的失败/缺证例生成显著标记的空缺证索引，history_complete=false、无伪造消息/调用。
 - Workflow 显式提供既有 workflow packet_index，匹配固定 graph_id/session_id，manifest.message_ids=[]。未出现在 evidence-map 的缺例仍保留缺证占位；不把 Agent history 当 Workflow 原生节点证据。
 
-先 verify-spec 核验 runtime/audit-spec.json、snapshot、完整冻结资源与设计源，核对 snapshot.run_dir、target 和来源 hash。manifest 使用现有 v4 schema，含完整冻结规范及 canonical hash；brief 的必要 message_ids 来自实际 packet 索引，不从 run_id 猜。生成 acquisition.json、baseline/design-summary.json、briefs、synthesis.json（尚未审计、等待归并）。既有 manifest/brief/evidence 目标拒绝覆盖；只创建缺失目录，不接管已有共享目录权限。该命令不写 reports，不预置 pass。
+先 verify-spec 核验 runtime/audit-spec.json、snapshot、完整冻结资源与设计源，核对 snapshot.run_dir、target 和来源 hash。manifest 使用现有 v4 schema，含完整冻结规范及 canonical hash；新规范的 audit_scope 保留 profile、focus、agent_purpose 和 exclusions；metadata 不要求独立收尾标准，manifest 不生成相应字段。brief 的必要 message_ids 来自实际 packet 索引，不从 run_id 猜。生成 acquisition.json、baseline/design-summary.json、briefs、synthesis.json（尚未审计、等待归并）。既有 manifest/brief/evidence 目标拒绝覆盖；只创建缺失目录，不接管已有共享目录权限。该命令不写 reports，不预置 pass。
 
 **完成条件：**冻结规范未改、target 一致，案例分母和所有取证缺口进入初始化资料；manifest 无通过结论。
 

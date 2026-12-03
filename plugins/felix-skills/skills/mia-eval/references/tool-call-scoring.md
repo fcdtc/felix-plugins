@@ -12,7 +12,7 @@ Workflow 使用 `(session_id, exec_cycle, node_id)` 原生复合键，字段取�
 - inventory_complete=false：只列已知实际调用，未知总量不补写；身份或关联缺失保留缺口。
 - 已知调用缺回包仍保留 status=unknown，不能删分母。
 - metrics.tool_calls 未知为 null；清单完整等于 calls 长度，不完整不得小于已知调用数。汇总只用 calls，不按 metrics 补未见调用。
-- skill_read、skill_read_file 等读取也计实际调用。应做未调用的动作不造 calls、不计调用分母，仍检查 design/execution。
+- skill_read、skill_read_file 等读取也计实际调用。固定设计要求但未调用的动作归 design，不造 calls、不计调用分母。
 - 缺报告视为清单不完整；零已知调用不等于已证实零调用。
 
 ## outcome 决定 status
@@ -33,7 +33,7 @@ fail 必须有拒绝证据并归因 Agent 实际入参，不能只因看到 erro
 
 初次 input_rejected 为 fail，修正后的实际调用另计 pass/unknown/fail；首次 fail 保留，不因最终成功改写。运行失败后必要重试同样逐次记 outcome；retry 次数、latency 和调用次数只记录事实，不设扣分或恢复/挣扎分类。一个调用有多处入参错误仍只计一次 fail。
 
-例如初次错误 enum 被拒、修正成功：1 pass / 2 calls；服务超时后重试成功：2 pass / 2 calls，另记一次工具运行失败。原回包语义是否正确理解、必要工作是否继续，由 design/execution 独立判断。
+例如初次错误 enum 被拒、修正成功：1 pass / 2 calls；服务超时后重试成功：2 pass / 2 calls，另记一次工具运行失败。原回包语义是否正确理解、固定设计要求的后续是否执行，由 design 判断。
 
 ## v4 调用字段
 

@@ -165,9 +165,9 @@ python3 -I -B -m unittest discover -s plugins/felix-skills/tests -p 'test_mia_de
 
 每个 case 使用全新 subagent，一次评全部内置与自定义维度；返修原 worker。效率优先，主 Agent 自主调整并发、不问用户选并发数，在考虑外部占用的宿主实际容量内滚动填槽，容量拒绝有界回退，不绕权限或上限。分析消耗模型 tokens，环境/身份 Header 遵循目标项目规则。
 
-默认四项为 identity/design/tool_usage/execution。用户自定义只需“### 维度名称”下一行写标准，支持多个、自然语言和文件；主 Agent 可读取实际完整 motif 设计拟定可执行标准，必要时集中确认，确认前不开跑 case。无额外维度时直接用内置规则，不强行每轮询问。自定义独立统计，不混设计分母或整体分类；数值按用户确认量表保留，不强转通过率或输出权重总分。见[自定义维度](plugins/felix-skills/skills/mia-eval/references/dimensions.md)。
+默认三项为 identity/design/tool_usage；固定设计明确要求的阶段、分页及结果处理归 design，不另加独立流程维度。用户自定义只需“### 维度名称”下一行写标准，支持多个、自然语言和文件；主 Agent 可读取实际完整 motif 设计拟定可执行标准，必要时集中确认，确认前不开跑 case。无额外维度时直接用内置规则，不强行每轮询问。自定义独立统计，不混设计分母或整体分类；数值按用户确认量表保留，不强转通过率或输出权重总分。见[自定义维度](plugins/felix-skills/skills/mia-eval/references/dimensions.md)。
 
-固定模板输出私有离线 `site/index.html` 和逐例详情。汇总含 MIA 链接、折叠元信息、内置分类/指标、自定义维度、逐工具下钻和全部 case 调用完整性；问题写环节、具体行为与每例经过，不写建议。设计遵循率按真实 checks 加权；工具正确率只按 calls outcome 判断入参拒绝，业务语义归 design。初错与实际重试分别保留，服务超时等非入参失败算调用 pass 并另记运行失败，unknown 留分母，清单不全只称已知调用正确率。retry/latency 只记事实，不设恢复/挣扎分类。权威[统计口径](plugins/felix-skills/skills/mia-eval/references/check-statistics.md)与[工具口径](plugins/felix-skills/skills/mia-eval/references/tool-call-scoring.md)集中维护。
+固定模板输出私有离线 `site/index.html` 和逐例详情。汇总含 MIA 链接、折叠元信息和内置分类；主指标表仅列设计遵循率、工具正确率及自定义维度，支持逐工具下钻。identity/design/tool_usage 三项案例占比仅保留私有统计；调用完整性保留校验、私有统计与案例覆盖限制，不单列展示区块。问题写环节、具体行为与每例经过，不写建议。设计遵循率按真实 checks 加权；工具正确率只按 calls outcome 判断入参拒绝，业务语义归 design。初错与实际重试分别保留，服务超时等非入参失败算调用 pass 并另记运行失败，unknown 留分母，清单不全只称已知调用正确率。retry/latency 只记事实，不设恢复/挣扎分类。权威[统计口径](plugins/felix-skills/skills/mia-eval/references/check-statistics.md)与[工具口径](plugins/felix-skills/skills/mia-eval/references/tool-call-scoring.md)集中维护。
 
 每轮冻结统一 audit_spec、用户原文、完整设计来源、规则与模板。v4 manifest/report 显式保存规范/hash；worker 使用同一规范路径/hash、规则文件和模板，仅换 case 材料，不依赖隐式 Skill 继承。Agent packet保留真实消息；Workflow用既有官方JSON与明确轮次Pointer构造原生session/轮次/节点包，不伪造message ID。工具节点映射经固定Graph确认，LLM内部trace不可读或映射缺失不宣称完整库存；case/summary校验规范注册项、必要消息/节点、精确调用集合与证据，summary不只信HTML。缺报告保留案例分母；新统计版本3，历史 v1–3 与统计版本2保持原口径，不改号。
 

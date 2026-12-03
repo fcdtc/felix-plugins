@@ -19,7 +19,7 @@ def valid_spec():
             "focus": ["匿名确认范围"], "exclusions": [],
             "design_sources": [{"source": "/anonymous/design.json", "sha256": "a" * 64}],
             "checks": [{"id": key, "standard": "用户确认的匿名标准 " + key}
-                       for key in ("identity", "design", "tool_usage", "execution")],
+                       for key in ("identity", "design", "tool_usage")],
             "dimensions": [{"id": "quality", "name": "匿名质量", "standard": "用户确认的匿名维度标准", "applicability": "所有案例",
                             "kind": "score", "scale": {"min": -3, "max": 7}}]}
 
@@ -47,6 +47,21 @@ class AuditSpecTests(unittest.TestCase):
             with self.subTest(kind=kind):
                 self.value["dimensions"][0].update(kind=kind, scale=None)
                 self.assertIs(audit_spec.validate_spec(self.value), self.value)
+
+    def test_current_spec_has_three_required_checks_and_legacy_spec_keeps_its_hash(self):
+        self.assertEqual({c["id"] for c in self.value["checks"]}, {"identity", "design", "tool_usage"})
+        self.assertNotIn("completion_criteria", self.value)
+        historical = copy.deepcopy(self.value)
+        historical["checks"].append({"id": "execution", "standard": "历史确认的流程完成标准"})
+        before = copy.deepcopy(historical)
+        expected = hashlib.sha256(json.dumps(historical, ensure_ascii=False, sort_keys=True,
+                                             separators=(",", ":")).encode("utf-8")).hexdigest()
+        path = self.dump("historical-four-checks.json", historical)
+        original_bytes = path.read_bytes()
+        self.assertEqual(audit_spec.verify_spec_file(path, expected), historical)
+        self.assertEqual(historical, before)
+        self.assertEqual(path.read_bytes(), original_bytes)
+        self.assertEqual(audit_spec.spec_hash(historical), expected)
 
     def test_strict_fields_types_and_target_identity(self):
         mutations = [

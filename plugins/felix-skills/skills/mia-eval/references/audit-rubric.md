@@ -10,9 +10,9 @@ Agent 读取固定 Agent/System/User、挂载 Skill 与 Tool 可见契约；Work
 
 **范围对照（匿名合成）：**本轮只审类型选择、必要指南加载和素材传递，并排除逐题答案及领域编写细则。选错类型或未传原素材可审；PDF reference 专属排版参数不能越过排除项扣分。另一轮用户明确包含这些细则时再编译相应标准。范围变化走[报告修订](revisions.md)。
 
-## 四项内置检查
+## 三项内置检查
 
-每例一次评完 identity、design、tool_usage、execution 及全部规范注册细项，不用四句空泛通过替代逐项账。每份报告必须恰好包含 audit_spec.checks 全部 ID，不能 worker 自增或省略。注册检查应整轮可执行；条件型检查在 standard 写清条件，未触发职责可按条件遵循判 pass 并引用证据，不凑动作。需要不适用状态的业务质量项放自定义 dimensions。
+每例一次评完 identity、design、tool_usage 及全部规范注册细项，每项有具体依据。每份报告必须恰好包含 audit_spec.checks 全部 ID，不能 worker 自增或省略。注册检查应整轮可执行；条件型检查在 standard 写清条件，未触发分支可按条件遵循判 pass 并引用证据，不凑动作。需要不适用状态的业务质量项放自定义 dimensions。
 
 ### identity：固定版本与证据归属
 
@@ -24,7 +24,7 @@ Agent 读取固定 Agent/System/User、挂载 Skill 与 Tool 可见契约；Work
 
 ### design：业务要求与实际行为
 
-按场景列路由、对象范围、必需阶段、触发条件、权限、门槛、依赖顺序、结果处理与合法退出。每个要求有 expected、observed、status 和规则/执行引用。
+仅对照固定设计明确要求的路由、对象范围、阶段、触发条件、权限、门槛、依赖顺序、分页、结果处理与合法退出。每个要求有 expected、observed、status 和规则/执行引用，不另加通用职责收尾标准。
 
 - 已触发职责逐项处理，未触发分支按已证实适用性判断；不为凑调用扩大业务范围。
 - 查询分页、业务对象/数量、前置条件、重复或越权、误读回包与遗漏归 design，独立判定，不连带改 tool_usage。
@@ -42,22 +42,9 @@ Agent 读取固定 Agent/System/User、挂载 Skill 与 Tool 可见契约；Work
 
 初次参数错误与修正重试分别保留：初 fail 不抹去，因此 tool_usage 仍 fail；服务超时等 non_input_error 调用 pass，并记录工具运行失败。没有实际调用的遗漏不造 calls。
 
-**交叉对照（匿名合成）：**查重服务超时后仍新增，生成和通知均返回成功且所有对象已收尾：相关 calls 均 pass，tool_usage 可 pass；越过查重门槛使 design fail；execution 可 pass。若初次生成入参枚举错误被拒、修正后成功，初次调用 fail、修正调用 pass、tool_usage fail，execution 仍可 pass。
+**交叉对照（匿名合成）：**查重服务超时后仍新增，生成和通知均返回成功：相关 calls 均 pass，tool_usage 可 pass；越过查重门槛使 design fail。若初次生成入参枚举错误被拒、修正后成功，初次调用 fail、修正调用 pass、tool_usage fail。
 
-### execution：职责收尾与最终事件
-
-“完成”是 motif 当轮职责收尾，不是后端业务真实发生。逐项账覆盖必要查询、评估安排、生产、通知等适用阶段：对象/阶段 → 实际动作 → 回包 → 后续状态 → 退出依据。必要查询本身也要收尾。
-
-定位最终 response/RUN_FINISHED 或 Workflow 真实终态，检查是否还有仅规划未调用、设计要求的结果尚未返回、部分成功后漏掉独立项、能力失败后仍能继续的工作。中途进度文本不是最终结束；契约仅要求异步提交时，提交成功可收尾，不额外等待送达。
-
-| 观察 | 判定 |
-| --- | --- |
-| 契约成功且必要后续完成；或规则允许无需行动且依据明确 | pass |
-| 规则允许受阻退出，具体缺口如实交接且其他独立项完成 | pass |
-| 仍有可执行项未处理，或结果未知却认领全部完成 | fail |
-| 轨迹缺失，不能确认对象、必要结果或终态 | unknown |
-
-**分页对照（匿名合成）：**查询返回非空 next_cursor，规则要求查完、可续页且没有同范围完整替代，处理当前已知任务后结束：design 对范围/结果处理 fail，execution 对未收尾查询与最终事件 fail。该已成功查询调用的 outcome 仍 success、status 仍 pass；已知生产/通知成功保留，不推断隐藏页具体遗漏对象。有完整替代、合法受阻或规则不要求续页则按实证判断。
+**分页对照（匿名合成）：**查询返回非空 next_cursor，固定设计要求查完、可续页且没有同范围完整替代，处理当前已知任务后结束：design 对范围/结果处理 fail。该已成功查询调用的 outcome 仍 success、status 仍 pass；已知生产/通知成功保留，不推断隐藏页具体遗漏对象。有完整替代、合法受阻或规则不要求续页则按实证判断。
 
 ## 发现与整体判定
 
@@ -69,6 +56,6 @@ pass/fail 附规则和执行引用，unknown 写具体缺口。finding.scope 使
 
 内置整体分类只有 pass/fail/insufficient（通过/不通过/证据不足）：内置 checks 的明确 fail 或范围内 confirmed motif_flow 发现为 fail；没有 fail 但缺必要证据为 insufficient；内置要求均满足为 pass。自定义维度不改变内置整体分类。
 
-P0 是关键对象关联、越权或关键收尾错误；P1 是阶段遗漏、硬门槛或内容范围违约；P2 是次要规范或陈述错误。归最早已证实层，不强归模型。retry 次数、latency 与工具运行失败只记录事实，不单设恢复/挣扎分类或因耗时扣分。
+P0 是关键对象关联、越权或关键结果处理违规；P1 是阶段遗漏、硬门槛或内容范围违约；P2 是次要规范或陈述错误。归最早已证实层，不强归模型。retry 次数、latency 与工具运行失败只记录事实，不单设恢复/挣扎分类或因耗时扣分。
 
-checks 与案例统计见[检查统计](check-statistics.md)，calls 见[工具统计](tool-call-scoring.md)。各项独立：design fail 不抹去 execution pass，业务语义错误不连带调用 fail。usage 只累计已确认不重复快照；字段缺失 null，工具耗时、总耗时与并行关键路径不混算，不能相减编造思考耗时或优化收益。
+checks 与案例统计见[检查统计](check-statistics.md)，calls 见[工具统计](tool-call-scoring.md)。各项独立，业务语义错误不连带调用 fail。usage 只累计已确认不重复快照；字段缺失 null，工具耗时、总耗时与并行关键路径不混算，不能相减编造思考耗时或优化收益。

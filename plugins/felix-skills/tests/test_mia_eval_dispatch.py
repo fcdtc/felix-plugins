@@ -114,19 +114,22 @@ class DispatchContractTests(unittest.TestCase):
             with self.subTest(concept=concept):
                 self.assertIn(concept, acquisition)
 
-    def test_rubric_preserves_anonymous_scope_actions_pagination_and_four_checks(self):
+    def test_rubric_preserves_anonymous_scope_actions_pagination_and_three_checks(self):
         text = document("references/audit-rubric.md")
-        for concept in ("范围对照（匿名合成）", "动作对照（匿名合成）", "分页对照（匿名合成）", "实际新增的独立目的", "生成/push 参数", "正常任务介绍", "有据短关怀", "思考", "不能证明新增或发送", "必要查询本身也要收尾", "next_cursor", "同范围完整替代", "不推断隐藏页", "超出范围的细则不形成 fail", "另一轮用户明确包含", "audit_spec.checks 全部 ID", "identity", "design", "tool_usage", "execution", "non_input_error", "outcome 仍 success", "dimension_id", "motif_flow", "platform_context", "custom_dimension"):
+        for concept in ("范围对照（匿名合成）", "动作对照（匿名合成）", "分页对照（匿名合成）", "实际新增的独立目的", "生成/push 参数", "正常任务介绍", "有据短关怀", "思考", "不能证明新增或发送", "固定设计明确要求", "next_cursor", "同范围完整替代", "不推断隐藏页", "超出范围的细则不形成 fail", "另一轮用户明确包含", "audit_spec.checks 全部 ID", "identity", "design", "tool_usage", "non_input_error", "outcome 仍 success", "dimension_id", "motif_flow", "platform_context", "custom_dimension"):
             with self.subTest(concept=concept):
                 self.assertIn(concept, text)
         self.assertNotIn("completion_gate", text)
         self.assertNotIn("smoothness", text)
         self.assertNotIn("struggles", text)
+        self.assertEqual(re.findall(r"^### (\w+)：", text, re.MULTILINE), ["identity", "design", "tool_usage"])
+        self.assertNotIn("completion_criteria", text)
+        self.assertNotIn("流程完成率", text)
         self.assertIn("报告修订", text)
 
     def test_acceptance_covers_new_versions_and_finite_queue_regressions(self):
         text = document("references/acceptance.md")
-        for concept in ("statistics", "版本2", "版本3", "v4", "input_rejected", "non_input_error", "四内置项", "自定义binary", "score/count/ratio", "attempt<2", "报告与退出", "自动目标", "恢复", "原worker", "summary", "精确调用集合"):
+        for concept in ("statistics", "版本2", "版本3", "v4", "input_rejected", "non_input_error", "三内置项", "自定义binary", "score/count/ratio", "attempt<2", "报告与退出", "自动目标", "恢复", "原worker", "summary", "精确调用集合"):
             with self.subTest(concept=concept):
                 self.assertIn(concept, text)
 
