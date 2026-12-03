@@ -1,0 +1,5 @@
+interface:
+  display_name: "ui"
+  short_description: "设计、改进和评审界面，探索设计方向，核对规范，并以真实截图和 UX 走查验收"
+policy:
+  allow_implicit_invocation: false

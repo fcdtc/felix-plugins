@@ -55,19 +55,6 @@ codex plugin add felix-skills@felix
 
 Codex IDE 扩展不使用 plugin marketplace 时，可以把所需 skill 安装到项目级 `.agents/skills/` 或用户级 `~/.agents/skills/`。
 
-## 爱学项目初始化
-
-`init_aixue` 仅显式调用，初始化目标仓库的开发、构建部署、MIA 与人工交接文档；支持独立仓库和集中式协调主仓。集中式额外交付配置驱动的 workspace 脚本与临时仓库测试，不创建实际工作区。
-
-Claude Code 调用示例：
-
-```text
-/felix-skills:init_aixue standalone
-/felix-skills:init_aixue centralized，主仓=<路径>，子仓清单=<已确认登记或配置文件>
-```
-
-Codex 使用技能列表中实际发现的 `init_aixue` 显式调用。已有文档、代理规则与脚本保留并增量合并；源码入口和内部模板见 [init_aixue](plugins/felix-skills/skills/init_aixue/SKILL.md)。技能初始化不安装依赖、不提交／推送或操作平台，生成手册不代表自动部署已绑定。
-
 ## 中文文本去 AI 味
 
 `unslop` 仅显式调用，编辑中文及中英混排文本，去除套话、空话、模板化修辞和冗余格式，保留事实、作者声音与目标语气。先通读，再做最小改写，最后检查结构、阅读节奏和前后一致性；规则沿用原版编号，新规则追加，不机械禁用正常修辞或准确术语。
@@ -88,6 +75,26 @@ python3 -I plugins/felix-skills/skills/unslop/scripts/tone_lint.py --self-test
 ```
 
 入口：[unslop](plugins/felix-skills/skills/unslop/SKILL.md)。
+
+## 界面设计
+
+`ui` 仅由用户显式触发，支持界面设计、改进和只读评审，按需比较设计方向、核对设计规范，并用真实截图和 UX 走查验收。
+
+```text
+/felix-skills:ui 设计一个产品介绍页，先给我比较三个方向
+/felix-skills:ui 评审当前页面，只返回问题和建议
+/felix-skills:ui 优化这个页面的动画与交互手感
+```
+
+Codex 从技能列表显式调用 `ui`。双平台只注册这一个入口；动效材料放在内部参考目录，不暴露为第二个技能。安装和更新随 `felix-skills` 插件管理，不运行上游独立安装或更新命令。
+
+入口：[ui](plugins/felix-skills/skills/ui/SKILL.md)。核心文本流程不依赖其他 Skill；可选风格对比页生成器需 Python 3.10+，截图、素材、生图和动效工具需 Node.js 22+，截图与动效检查另需本机 Chrome、Chromium 或 Edge。外部素材和付费生图仅使用用户已授权的服务；看图或运行环境缺失时说明未验证项。
+
+单入口、双平台发现、手动调用策略和内部链接的本地回归测试：
+
+```bash
+python3 -I -B -m unittest discover -s plugins/felix-skills/tests -p 'test_ui_contract.py'
+```
 
 ## 会话总结
 

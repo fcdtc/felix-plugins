@@ -26,13 +26,6 @@
     "implement-continue": {"support": "claude-and-codex", "requires": ["tdd", "code-review"]},
     "implement-spec": {"support": "claude-and-codex"},
     "improve-codebase-architecture": {"support": "claude-and-codex"},
-    "init_aixue": {
-      "support": "claude-and-codex",
-      "environment_requirements": [
-        "Python 3.9 or newer and Git 2.31 or newer",
-        "macOS or Linux for centralized workspace file locking"
-      ]
-    },
     "mia-design": {
       "support": "claude-and-codex",
       "requires": ["writing-for-agents"],
@@ -88,6 +81,15 @@
     "to-spec": {"support": "claude-and-codex"},
     "to-tickets": {"support": "claude-and-codex"},
     "triage": {"support": "claude-and-codex"},
+    "ui": {
+      "support": "claude-and-codex",
+      "environment_requirements": [
+        "核心文本流程不依赖其他 Skill；真实视觉验收需看图能力，交互验收需可操作的运行环境，独立评审需隔离上下文的执行者",
+        "可选风格对比页生成器需要 Python 3.10 或更新版本及标准库，页面需现代浏览器",
+        "可选截图、素材、生图与动效脚本需要 Node.js 22 或更新版本；截图和动效检查需本机 Chrome、Chromium 或 Edge，录屏另需 ffmpeg",
+        "联网素材与外部生图仅使用任务已授权的服务；Oil 生图需用户授权、有效登录和可用积分，缺少时使用宿主能力、已有素材或占位版本"
+      ]
+    },
     "unslop": {
       "support": "claude-and-codex",
       "environment_requirements": [
