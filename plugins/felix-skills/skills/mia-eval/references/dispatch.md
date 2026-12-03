@@ -124,7 +124,7 @@ python3 -I -B "$FROZEN_SKILL_ROOT/scripts/render_report.py" validate \
   --audit-spec "$RUN_DIR/runtime/audit-spec.json" --inspect --max-chars 4000
 ```
 
-全例使用 `--reports-dir "$RUN_DIR/reports"` 替代 `--report`；需要校验汇总结构时加 `--synthesis`。退出0只表示结构和已注册证据有效，业务fail不导致命令失败；unchecked、缺报告及unknown显式返回并保留分母。P0/P1、矛盾和其他引用定点复核；`--inspect`片段不足时用 `prepare_audit.py read-evidence --evidence-id ...` 调整边界读取，不把截断误作全部证据。返修只给原worker受影响项，确认目标后才覆盖原报告，不重做其他case。
+全例使用 `--reports-dir "$RUN_DIR/reports"` 替代 `--report`；需要校验汇总结构时加 `--synthesis`。退出0只表示结构和已注册证据有效，业务fail不导致命令失败；unchecked、缺报告及unknown显式返回并保留原集合总数；通过率只用可判定分母。P0/P1、矛盾和其他引用定点复核；`--inspect`片段不足时用 `prepare_audit.py read-evidence --evidence-id ...` 调整边界读取，不把截断误作全部证据。返修只给原worker受影响项，确认目标后才覆盖原报告，不重做其他case。
 
 synthesis.json 只写 summary/issues；issue 只含 id/priority/title/layer/problem/examples，example 只含 case_key/description。examples 覆盖同一问题的受影响例且不重复，按 scope 保持内置、自定义与平台背景独立，不写建议。无问题 issues=[]。
 

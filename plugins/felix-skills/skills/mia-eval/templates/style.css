@@ -100,7 +100,7 @@ li { margin-block: .35rem; }
   #audit-metrics-table .metric-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; border-bottom: 1px solid var(--line); }
   #audit-metrics-table .metric-row > th { grid-column: 1 / -1; min-width: 0; border-bottom: 0; }
   #audit-metrics-table .metric-row > td { min-width: 0; padding-top: 0; border-bottom: 0; }
-  #audit-metrics-table .metric-row > td:nth-child(2)::before { content: "通过 / 全部："; color: var(--muted); font-size: .8rem; }
+  #audit-metrics-table .metric-row > td:nth-child(2)::before { content: "通过 / 可判定："; color: var(--muted); font-size: .8rem; }
   #audit-metrics-table .metric-row > td:nth-child(3)::before { content: "率 / 测量值："; color: var(--muted); font-size: .8rem; }
   #audit-metrics-table .metric-row > td:nth-child(n + 4) { display: none; }
   .metric-detail-row:not([hidden]), .metric-detail-row > td { display: block; min-width: 0; }

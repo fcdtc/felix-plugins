@@ -115,6 +115,114 @@ class PresentationTests(unittest.TestCase):
         self.assertIn("测量值", page)
         self.assertNotIn("通过率：3", page)
 
+    def metric_detail(self, page, key):
+        return page.split('id="metric-detail-' + key + '"', 1)[1].split('</div></td></tr>', 1)[0]
+
+    def test_rate_denominators_exclude_unknown_and_not_applicable(self):
+        self.reports["pass"]["dimensions"][0].update(status="not_applicable", reason="没有触发")
+        before = copy.deepcopy((self.manifest, self.reports))
+        stats = renderer.audit_statistics(self.manifest, self.reports)
+        self.assertEqual(stats["statistics_schema_version"], 4)
+        self.assertEqual((stats["design_adherence"]["total"], stats["design_adherence"]["evaluated"],
+                          stats["design_adherence"]["rate"]), (12, 11, "90.9%"))
+        self.assertEqual((stats["tool_adherence"]["total"], stats["tool_adherence"]["evaluated"],
+                          stats["tool_adherence"]["rate"]), (5, 4, "75.0%"))
+        dimension = stats["dimensions"][0]
+        self.assertEqual((dimension["total"], dimension["applicable"], dimension["evaluated"],
+                          dimension["rate"]), (4, 3, 2, "50.0%"))
+        self.assertEqual(len(dimension["cases"]), 4)
+        self.assertEqual((self.manifest, self.reports), before)
+        for axis in stats["case_axes"].values():
+            self.assertEqual(axis["evaluated"], axis["pass"] + axis["fail"])
+            self.assertEqual(axis["rate"], renderer.ratio(axis["pass"], axis["evaluated"]))
+        for tool in stats["tool_adherence_by_tool"]:
+            self.assertEqual(tool["evaluated"], tool["pass"] + tool["fail"])
+        page = self.page()
+        self.assertIn("通过 / 可判定", page)
+        self.assertIn("10 / 11", page)
+        self.assertIn("3 / 4", page)
+
+    def test_tool_expansion_retains_pass_only_and_unknown_only_tools(self):
+        self.reports["pass"]["tool_usage_review"]["calls"][0]["tool_name"] = "all-pass-tool"
+        self.reports["insufficient"]["tool_usage_review"]["calls"][0]["tool_name"] = "all-unknown-tool"
+        stats = renderer.audit_statistics(self.manifest, self.reports)
+        tools = {tool["tool_name"]: tool for tool in stats["tool_adherence_by_tool"]}
+        self.assertEqual((tools["all-pass-tool"]["total"], tools["all-pass-tool"]["evaluated"],
+                          tools["all-pass-tool"]["rate"]), (1, 1, "100.0%"))
+        self.assertEqual((tools["all-unknown-tool"]["total"], tools["all-unknown-tool"]["evaluated"],
+                          tools["all-unknown-tool"]["rate"]), (1, 0, "N/A"))
+        detail = self.metric_detail(self.page(), "tools")
+        self.assertIn("all-pass-tool", detail)
+        self.assertIn("all-unknown-tool", detail)
+        self.assertIn("100.0%", detail)
+        self.assertIn("N/A", detail)
+        report = copy.deepcopy(self.reports["insufficient"])
+        stats = renderer.audit_statistics(self.manifest, {"insufficient": report})
+        self.assertEqual((stats["tool_adherence"]["total"], stats["tool_adherence"]["evaluated"],
+                          stats["tool_adherence"]["rate"]), (1, 0, "N/A"))
+        self.assertIn("没有可判定调用时为 N/A", renderer.render_call_review(self.manifest, report))
+
+    def test_numeric_measurements_exclude_missing_and_inapplicable_values(self):
+        definition = self.manifest["audit_spec"]["dimensions"][0]
+        definition.update(kind="ratio", scale=None)
+        for report in self.reports.values():
+            report["dimensions"][0].update(status="measured", value={"numerator": 3, "denominator": 4})
+        self.reports["pass"]["dimensions"][0].update(status="unknown", value=None)
+        self.reports["insufficient"]["dimensions"][0].update(status="not_applicable", value=None)
+        stats = renderer.audit_statistics(self.manifest, self.reports)["dimensions"][0]
+        self.assertEqual((stats["total"], stats["applicable"], stats["evaluated"]), (4, 3, 2))
+        self.assertEqual(stats["measurement"], {"numerator": 6, "denominator": 8, "rate": "75.0%"})
+        self.assertNotIn("data-open-case", self.metric_detail(self.page(), "dimension-recommendation-evidence"))
+        self.assertEqual(len(stats["cases"]), 4)
+
+    def test_metric_expansions_show_only_failed_checks_and_cases(self):
+        self.reports["pass"]["dimensions"][0].update(status="not_applicable", reason="没有触发")
+        page = self.page()
+        design = self.metric_detail(page, "design")
+        self.assertIn('data-open-case="case-panel-2"', design)
+        for ordinal in (1, 3, 4):
+            self.assertNotIn('data-open-case="case-panel-' + str(ordinal) + '"', design)
+        dimension = self.metric_detail(page, "dimension-recommendation-evidence")
+        self.assertIn('data-open-case="case-panel-4"', dimension)
+        for ordinal in (1, 2, 3):
+            self.assertNotIn('data-open-case="case-panel-' + str(ordinal) + '"', dimension)
+        tools = self.metric_detail(page, "tools")
+        self.assertIn("synthetic-tool", tools)
+        self.assertIn("75.0%", tools)
+        self.assertIn("无法判断", tools)
+        self.assertIn("可判定调用数", tools)
+        cases = page.split('<div id="cases"', 1)[1]
+        for ordinal in range(1, 5):
+            self.assertIn('id="case-panel-' + str(ordinal) + '"', cases)
+        self.assertIn("无法判断", cases)
+        self.assertIn("不适用", cases)
+
+    def test_empty_failed_expansion_does_not_invent_a_failure(self):
+        report = self.reports["pass"]
+        for result in report["dimensions"]:
+            result.update(status="unknown", reason="缺证", evidence_refs=[])
+        page = self.page({"pass": report})
+        for key in ("design", "dimension-recommendation-evidence"):
+            detail = self.metric_detail(page, key)
+            self.assertIn("没有失败案例", detail)
+            self.assertNotIn("data-open-case", detail)
+        stats = renderer.audit_statistics(self.manifest, {})
+        self.assertEqual(stats["design_adherence"]["rate"], "N/A")
+        self.assertEqual(stats["tool_adherence"]["rate"], "N/A")
+        self.assertEqual(stats["dimensions"][0]["rate"], "N/A")
+        self.assertEqual(stats["dimensions"][0]["evaluated"], 0)
+
+    def test_numeric_expansion_keeps_measurements_in_full_case_details(self):
+        self.manifest["audit_spec"]["dimensions"][0].update(kind="score", scale={"min": 1, "max": 5})
+        for report in self.reports.values():
+            report["dimensions"][0].update(status="measured", value=3, reason="可核对测量")
+        page = self.page()
+        detail = self.metric_detail(page, "dimension-recommendation-evidence")
+        self.assertNotIn("data-open-case", detail)
+        self.assertIn("没有失败案例", detail)
+        self.assertIn("均值 3", page)
+        self.assertIn("可核对测量", page.split('<div id="cases"', 1)[1])
+
     def test_all_cases_and_missing_placeholder_are_embedded_in_cases_tab(self):
         reports = {"pass": self.reports["pass"]}
         page = self.page(reports)
@@ -124,7 +232,8 @@ class PresentationTests(unittest.TestCase):
             self.assertIn(c["title"], body)
         self.assertIn("缺少本例独立报告", body)
         self.assertIn("预期与实际检查", body)
-        self.assertIn('data-open-case="case-panel-1"', page)
+        self.assertIn('href="cases/pass.html"', body)
+        self.assertNotIn('data-open-case="case-panel-1"', page)
         self.assertNotIn("<iframe", page)
 
     def test_rendering_leaves_all_audit_objects_and_statistics_unchanged(self):
@@ -268,6 +377,9 @@ class FirstPassReportTests(unittest.TestCase):
         self.assertEqual(contract["presentation"]["tabs"], ["综合表现", "问题汇总", "案例列表"])
         self.assertEqual(contract["presentation"]["hidden_case_axes"], ["identity", "design", "tool_usage"])
         self.assertEqual(contract["presentation"]["entry_command"], "site")
+        self.assertEqual(contract["presentation"]["metric_expansion_statuses"], ["fail"])
+        self.assertEqual(contract["presentation"]["tool_metric_expansion"], "全部逐工具统计")
+        self.assertIn("unknown与not_applicable排除", contract["presentation"]["pass_rate_denominator"])
         self.assertIn("postprocess_html", contract["presentation"])
         self.assertFalse(contract["presentation"]["postprocess_html"])
 

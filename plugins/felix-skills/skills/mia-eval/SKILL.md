@@ -21,7 +21,7 @@ argument-hint: "评测任务URL [Agent或Workflow固定版本] [关注点或维�
 
 所有读者可见文字使用简短、连贯的中文。每个问题先写原要求、实际动作与影响，沿用固定设计的业务和工具用词；说明出问题的 Agent、Skill、Tool 或 Workflow 节点，未定位就写无法确认。每例有任务、关键动作、结果或遗漏及详情链接，缺证直说。内部 ID、证据原文、敏感身份与整段思考留在私有 JSON/证据中。
 
-汇总使用三个 Tab：综合表现、问题汇总、案例列表。综合表现保留独立 MIA 链接、默认折叠元信息、分类数量；调用完整性只保留校验、私有统计及案例覆盖限制，不单列展示区块；设计遵循率、工具正确率及独立业务维度在同一指标表连续逐项展示，均可展开；表内不插入维度分区标题或说明行。业务维度展开仅列逐例判定、测量值及依据，不重复维度名称或审核标准。identity、design、tool_usage 三项案例占比仅保留在私有统计，不展示。问题 Tab 按 P0/P1/P2 写环节、具体行为和每例经过；Case Tab 按序号展开完整详情，保留检查、维度、逐调用、时间线、覆盖与限制。点击案例链接切到该 Tab 并展开对应案例；独立详情页保留。所有问题仅写原要求、实际动作与影响，不写修改建议或验证办法。
+汇总使用三个 Tab：综合表现、问题汇总、案例列表。综合表现保留独立 MIA 链接、默认折叠元信息、分类数量；调用完整性只保留校验、私有统计及案例覆盖限制，不单列展示区块；设计遵循率、工具正确率及独立业务维度在同一指标表连续逐项展示，均可展开；表内不插入维度分区标题或说明行。通过率的分母只计可判定结果（通过＋失败），无法判断、不适用及缺报告仍保留数量和完整详情。除工具使用正确率外，指标展开只列失败案例及其失败检查；没有失败时显示空状态。工具指标保留全部逐工具统计。数值维度保留汇总和完整案例测量，不补造通过线；展开不列无失败判定的测量案例。业务维度展开不重复维度名称或审核标准。identity、design、tool_usage 三项案例占比仅保留在私有统计，不展示。问题 Tab 按 P0/P1/P2 写环节、具体行为和每例经过；Case Tab 按序号展开完整详情，保留检查、维度、逐调用、时间线、覆盖与限制。点击案例链接切到该 Tab 并展开对应案例；独立详情页保留。所有问题仅写原要求、实际动作与影响，不写修改建议或验证办法。
 
 ## 1. 固定目标与范围
 
@@ -55,7 +55,7 @@ worker 按冻结 audit_spec 与[审计标准](references/audit-rubric.md)评全�
 
 v4 每例 JSON 保存 audit_spec_sha256、本例 packet_index 绝对路径、逐维度结果和逐调用 outcome。主线程执行冻结 `render_report.py validate --audit-spec` 校验精确调用集合、必要消息、注册 checks/dimensions、重复或未知项与证据引用，不为校验重复渲染 HTML。`--inspect` 输出重要问题有界原片段；其他引用用 `prepare_audit.py read-evidence` 定点读取。冻结文本由快照登记并校验行定位，未知来源仍为 unchecked。可解析不证明结论成立；P0/P1 和矛盾处仍需语义复核，只退原 worker 修受影响项。
 
-归因使用 motif_flow、platform_context、custom_dimension，custom_dimension 带 dimension_id；其他 scope 的 dimension_id 为空。自定义结果独立展示，不混入设计 checks 分母或整体分类。统计依[检查统计](references/check-statistics.md)与[工具统计](references/tool-call-scoring.md)，由冻结脚本统一计算，不手写率或权重总分。整站 `site --audit-spec` 对每份 JSON 与 packet 再验证，直接生成最终页面与统计，不依赖中间 HTML；缺报告保留分母并生成可打开占位。
+归因使用 motif_flow、platform_context、custom_dimension，custom_dimension 带 dimension_id；其他 scope 的 dimension_id 为空。自定义结果独立展示，不混入设计 checks 分母或整体分类。统计依[检查统计](references/check-statistics.md)与[工具统计](references/tool-call-scoring.md)，由冻结脚本统一计算，不手写率或权重总分。整站 `site --audit-spec` 对每份 JSON 与 packet 再验证，直接生成最终页面与统计，不依赖中间 HTML；缺报告保留案例总数并生成可打开占位，不进入可判定通过率分母。
 
 按“报告表达”归并同环节同具体问题，examples 覆盖受影响例且不重复；自定义问题保持独立归属。校验详情互链；浏览器可用时以合成/脱敏页检查桌面、手机、浅暗主题及折叠。宿主分析 usage 与 MIA 原运行 usage 分开去重，不叠加累计快照，不更换用户未要求的模型。
 

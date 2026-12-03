@@ -63,7 +63,7 @@ class V4Tests(unittest.TestCase):
         self.assertNotIn("completion_criteria", self.manifest["audit_scope"])
         self.assertNotIn("execution", json.dumps(self.manifest))
         stats = renderer.audit_statistics(self.manifest, self.reports)
-        self.assertEqual(stats["statistics_schema_version"], 3)
+        self.assertEqual(stats["statistics_schema_version"], 4)
         self.assertEqual(stats["counts"], {"pass": 2, "fail": 1, "insufficient": 1})
         self.assertNotIn("smooth_rate", stats)
         self.assertEqual(set(stats["case_axes"]), {"identity", "design", "tool_usage"})
@@ -131,12 +131,12 @@ class V4Tests(unittest.TestCase):
         self.assertEqual(renderer.required_checks(self.manifest), {"identity", "design", "tool_usage", "execution"})
         self.assertEqual(renderer.assess(self.manifest, self.reports["pass"])[0], "fail")
         stats = renderer.audit_statistics(self.manifest, self.reports)
-        self.assertEqual(stats["statistics_schema_version"], 3)
+        self.assertEqual(stats["statistics_schema_version"], 4)
         self.assertEqual(stats["counts"], {"pass": 1, "fail": 2, "insufficient": 1})
         self.assertEqual((stats["design_adherence"]["total"], stats["design_adherence"]["pass"]), (16, 13))
         completion = stats["case_axes"]["execution"]
         self.assertEqual((completion["pass"], completion["fail"], completion["unknown"], completion["total"], completion["rate"]),
-                         (2, 1, 1, 4, "50.0%"))
+                         (2, 1, 1, 4, "66.7%"))
         self.assertIn("流程完成率", renderer.render_summary(self.manifest, self.reports, self.synthesis, set()))
         self.assertEqual((self.manifest, self.reports), before)
         self.assertEqual(renderer.audit_spec_hash(self.manifest["audit_spec"]), digest)
@@ -227,12 +227,12 @@ class V4Tests(unittest.TestCase):
         d = stats["dimensions"][0]
         self.assertEqual((d["total"], d["applicable"]), (4, 3))
         self.assertEqual(d["counts"], {"pass": 1, "fail": 1, "unknown": 1, "not_applicable": 1, "measured": 0})
-        self.assertEqual(d["rate"], "33.3%")
+        self.assertEqual((d["evaluated"], d["rate"]), (2, "50.0%"))
         self.report["dimensions"][0]["evidence_refs"] = []
         with self.assertRaises(renderer.ContractError):
             self.validate()
         stats = renderer.audit_statistics(self.manifest, {})["dimensions"][0]
-        self.assertEqual((stats["applicable"], stats["counts"]["unknown"], stats["rate"]), (4, 4, "0.0%"))
+        self.assertEqual((stats["applicable"], stats["counts"]["unknown"], stats["evaluated"], stats["rate"]), (4, 4, 0, "N/A"))
 
     def test_custom_result_rejects_missing_duplicate_and_unknown_dimensions(self):
         variants = [lambda: self.report["dimensions"].clear(),
@@ -382,7 +382,7 @@ class V4CommandTests(unittest.TestCase):
         expected = renderer.audit_statistics(manifest, reports)
         for key in ("statistics_schema_version", "counts", "case_axes", "design_adherence", "tool_adherence", "dimensions"):
             self.assertEqual(stats[key], expected[key])
-        self.assertEqual(stats["case_axes"]["execution"]["rate"], "50.0%")
+        self.assertEqual(stats["case_axes"]["execution"]["rate"], "66.7%")
         self.assertIn("流程完成率", (out / "index.html").read_text(encoding="utf-8"))
         self.assertEqual(renderer.load_json(out / "statistics.json"), stats)
         self.assertTrue(all(path.read_bytes() == body for path, body in before.items()))

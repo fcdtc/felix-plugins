@@ -39,7 +39,7 @@
 
 | kind | 结果 status | value 与统计 |
 | --- | --- | --- |
-| binary | pass/fail/unknown/not_applicable | value=null；通过率为 pass/适用 case，unknown 保留适用分母 |
+| binary | pass/fail/unknown/not_applicable | value=null；通过率为 pass/（pass＋fail），unknown 和 not_applicable 排除通过率分母但保留数量与详情 |
 | score | measured/unknown/not_applicable | measured 保存确认量表内原值；按确认量表汇总，不自定通过线 |
 | count | measured/unknown/not_applicable | measured 保存确认计数；按确认单位汇总 |
 | ratio | measured/unknown/not_applicable | measured 保存确认比例；按确认口径汇总，不强转案例通过率 |

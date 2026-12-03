@@ -6,7 +6,7 @@
 
 1. 固定用户指定的源 manifest、报告、synthesis 和目标模板版本；核对维护源码，不用历史冻结副本覆盖维护源。
 2. 保持源 schema_version、audit_spec/hash、checks、calls、dimensions、findings、verdict 与证据字节不变。用指定维护版本的 `render_report.py site` 一次重建独立私有新目录的全部详情/汇总；v4 带原冻结 --audit-spec，脚本自动使用每例 packet。旧页与冻结快照保持原样；不通过编辑成品 HTML 修展示。
-3. 按源报告版本复算相同统计：v4 statistics_schema_version=3；历史 v1–3 仍原统计版本2和原判定口径。工具无调用判定时保持null，不从checks补calls，不把旧业务语义fail转换为新入参口径。
+3. 按所选脚本统计口径输出：原冻结脚本保留统计v3；用户要求用维护版排除未知、不适用分母或只展开失败时，v4报告输出statistics_schema_version=4，保留total并新增evaluated，原checks/calls/dimensions和判定不变。这是统计／展示修订，不需要重新审计。历史v1–3仍原统计版本2和判定口径；工具无调用判定时保持null，不从checks补calls，不把旧业务语义fail转换为新入参口径。
 4. 标明源报告、脚本/模板hash、新路径与未执行项，交付称离线重渲染，不称新审计或效果提升。
 
 **完成条件：**只改变展示，原判定和证据可逐字恢复；全部页同版本、计数一致、详情互链有效。
@@ -22,7 +22,7 @@
 
 ## 历史兼容与迁移
 
-report/manifest 保持 v4、statistics 保持 v3、audit_spec 保持 v1。新规范仅含 identity、design、tool_usage 三项；已有含 execution 的四项 v4 按原冻结 audit_spec/hash 兼容读取和重渲染，保留旧检查、判定、统计口径及原 audit_scope/metadata 中的 completion_criteria，不改旧 JSON 或冻结资源，不自动删项。新规范不要求或生成 completion_criteria。新 freeze 拒绝注册 execution；旧四项仅兼容既有报告读取与重渲染。规范冻结 hash 区分新旧检查集合；旧报告改用新规范属于重新判定，按上节另存版本。
+report/manifest 保持 v4、audit_spec 保持 v1；维护脚本的新统计为 v4，已有冻结统计 v3 保留原口径。新规范仅含 identity、design、tool_usage 三项；已有含 execution 的四项 v4 按原冻结 audit_spec/hash 兼容读取和重渲染，保留旧检查、判定、统计口径及原 audit_scope/metadata 中的 completion_criteria，不改旧 JSON 或冻结资源，不自动删项。新规范不要求或生成 completion_criteria。新 freeze 拒绝注册 execution；旧四项仅兼容既有报告读取与重渲染。规范冻结 hash 区分新旧检查集合；旧报告改用新规范属于重新判定，按上节另存版本。
 
 历史v1–3保持原号、原六项或其他旧检查、调用语义和分类；不能只改号冒充v4。迁移到v4必须确认完整新规范，用已有证据独立重新判定、补齐新字段与校验，并另存版本；历史证据不足就unknown。纯展示不触发重新启动全量worker，任务状态未知先只读原任务，不重复创建评测。
 

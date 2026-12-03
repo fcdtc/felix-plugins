@@ -513,9 +513,9 @@ def metadata(manifest):
     else:
         rows.append(("审计口径", "历史schema v1原口径；未按Agent流程新标准重新审计"))
     if current(manifest):
-        rows.append(("当前口径", "报告 v4 / 统计 v3；检查以冻结规范为准，自定义维度独立统计；工具只按入参拒绝判错"))
+        rows.append(("当前口径", "报告 v4 / 统计 v4；通过率只计可判定结果，自定义维度独立统计；工具只按入参拒绝判错"))
         rows.append(("固定规范", "已核验；原文与 SHA-256 保留在私有JSON。"))
-    scope = "完整清单；统计分母为 manifest 中全部样本。" if manifest["scope_complete"] else "部分清单，仅对已取得样本统计；不代表全任务覆盖。"
+    scope = ("完整清单；案例总数保留 manifest 全部样本，通过率分母只计可判定结果。" if current(manifest) else "完整清单；统计分母为 manifest 中全部样本。") if manifest["scope_complete"] else "部分清单，仅对已取得样本统计；不代表全任务覆盖。"
     return '<p class="notice">' + esc(scope) + '</p>' + table(["元信息", "值"], rows)
 
 
@@ -572,9 +572,15 @@ def design_adherence_stats(manifest, reports):
 
 def render_call_stats(counts, complete, new=False):
     label = ("工具使用正确率" if complete else "已知调用正确率") if new else ("工具遵循率" if complete else "已知调用正确占比（非全量工具遵循率）")
-    content = paragraph(label + "=" + str(counts["pass"]) + "/" + str(counts["total"]) + " · " + ratio(counts["pass"], counts["total"]))
-    content += paragraph("计算方式：正确实际调用数 / 全部实际调用数；按调用总数加权，不取案例平均。无法判断的已知调用保留在分母中；没有调用时为 N/A。")
-    return content + table(["调用统计", "数量"], [("总调用数" if complete else "已知调用数（总量下限）", str(counts["total"]))] + [(label, str(counts[key])) for key, label in CALL_STATUS_LABELS.items()])
+    denominator = counts["pass"] + counts["fail"] if new else counts["total"]
+    content = paragraph(label + "=" + str(counts["pass"]) + "/" + str(denominator) + " · " + ratio(counts["pass"], denominator))
+    explanation = ("计算方式：正确调用数 / 可判定调用数（正确＋错误）；无法判断不计通过率分母，仍保留调用清单和数量。按调用数加权，不取案例平均；没有可判定调用时为 N/A。" if new else
+                   "计算方式：正确实际调用数 / 全部实际调用数；按调用总数加权，不取案例平均。无法判断的已知调用保留在分母中；没有调用时为 N/A。")
+    content += paragraph(explanation)
+    rows = [("总调用数" if complete else "已知调用数（总量下限）", str(counts["total"]))]
+    if new:
+        rows.append(("可判定调用数", str(denominator)))
+    return content + table(["调用统计", "数量"], rows + [(label, str(counts[key])) for key, label in CALL_STATUS_LABELS.items()])
 
 
 def render_call_review(manifest, report):
@@ -697,6 +703,9 @@ def audit_statistics(manifest, reports, missing_pages=()):
     total = len(manifest["cases"])
 
     def with_rate(value):
+        if current(manifest):
+            evaluated = value["pass"] + value["fail"]
+            return dict(value, evaluated=evaluated, rate=ratio(value["pass"], evaluated))
         return dict(value, rate=ratio(value["pass"], value["total"]))
 
     design = with_rate(design_adherence_stats(manifest, reports))
@@ -705,12 +714,12 @@ def audit_statistics(manifest, reports, missing_pages=()):
         tools, by_tool = call_statistics(manifest, reports)
         tools, by_tool = with_rate(tools), [with_rate(item) for item in by_tool]
     result = {
-        "statistics_schema_version": 3 if current(manifest) else 2,
+        "statistics_schema_version": 4 if current(manifest) else 2,
         "total": total, "counts": {key: counts[key] for key in category_labels},
         "placeholder_cases": sorted(missing_pages),
         "design_adherence": design, "tool_adherence": tools, "tool_adherence_by_tool": by_tool,
-        "case_axes": {axis: dict({key: axes[axis][key] for key in ("pass", "fail", "unknown")},
-                                 total=total, rate=ratio(axes[axis]["pass"], total), label=label)
+        "case_axes": {axis: dict(with_rate(dict({key: axes[axis][key] for key in ("pass", "fail", "unknown")},
+                                                total=total)), label=label)
                       for axis, label in labels},
         "metric_definitions": {
             "design_adherence": "全部选定案例的 checks 中 pass 条数 / 全部 checks 条数",
@@ -721,8 +730,10 @@ def audit_statistics(manifest, reports, missing_pages=()):
     if current(manifest):
         result["audit_spec_sha256"] = manifest["audit_spec_sha256"]
         result["dimensions"] = dimension_statistics(manifest, reports)
-        result["metric_definitions"]["tool_adherence"] = "正确调用数 / 全部已知实际调用数；仅 Agent 入参错误被工具拒绝算错，非入参错误算正确，unknown 留在分母"
-        result["metric_definitions"]["dimensions"] = "自定义维度独立汇总；二元通过数 / 适用案例数，unknown 留分母，not_applicable 排除；评分/计数/比率按确认规则汇总，不合成总分"
+        result["metric_definitions"]["design_adherence"] = "checks 中 pass 条数 / 可判定 checks 条数（pass＋fail）；unknown 不计通过率分母，全部检查仍保留"
+        result["metric_definitions"]["tool_adherence"] = "正确调用数 / 可判定调用数（pass＋fail）；仅 Agent 入参错误被工具拒绝算错，非入参错误算正确，unknown 不计通过率分母，全部已知调用仍保留"
+        result["metric_definitions"]["case_axes.design"] = "设计判定通过案例数 / 可判定案例数（pass＋fail）；unknown 不计通过率分母，全部选定案例仍保留"
+        result["metric_definitions"]["dimensions"] = "自定义维度独立汇总；二元 pass /（pass＋fail），unknown 和 not_applicable 不计通过率分母；评分/计数/比率按可测原值及确认规则汇总，不合成总分"
     else:
         result["smooth_rate"] = ratio(counts["pass"], total)
     return result
@@ -743,10 +754,11 @@ def dimension_statistics(manifest, reports):
             examples.append({"case_key": case["case_key"], "status": status,
                              "reason": item["reason"] if item else "缺少本例报告", "value": item["value"] if item else None})
         applicable = len(manifest["cases"]) - counts["not_applicable"]
-        row = dict(definition, total=len(manifest["cases"]), applicable=applicable,
+        evaluated = counts["pass"] + counts["fail"] if definition["kind"] == "binary" else counts["measured"]
+        row = dict(definition, total=len(manifest["cases"]), applicable=applicable, evaluated=evaluated,
                    counts={k: counts[k] for k in DIMENSION_STATUS_LABELS}, cases=examples)
         if definition["kind"] == "binary":
-            row["rate"] = ratio(counts["pass"], applicable)
+            row["rate"] = ratio(counts["pass"], evaluated)
         elif definition["kind"] == "ratio":
             numerator = sum(v["numerator"] for v in measured)
             denominator = sum(v["denominator"] for v in measured)
@@ -781,17 +793,18 @@ def render_dimension_summary(statistics, manifest):
     rows = ""
     for dimension in dimensions:
         counts = dimension["counts"]
-        detail = table(["案例", "判定", "测量值", "依据与缺口"],
-                       [(summary_case_link(cases[c["case_key"]]), esc(DIMENSION_STATUS_LABELS[c["status"]]),
-                         esc("—" if c["value"] is None else json.dumps(c["value"], ensure_ascii=False)), esc(c["reason"]))
-                        for c in dimension["cases"]])
+        failed = [c for c in dimension["cases"] if c["status"] == "fail"]
+        detail = (table(["案例", "判定", "测量值", "依据与缺口"],
+                        [(summary_case_link(cases[c["case_key"]]), esc(DIMENSION_STATUS_LABELS[c["status"]]),
+                          esc("—" if c["value"] is None else json.dumps(c["value"], ensure_ascii=False)), esc(c["reason"]))
+                         for c in failed]) if failed else paragraph("本指标没有失败案例；全部判定保留在案例列表。"))
         if dimension["kind"] == "binary":
-            values = (str(counts["pass"]) + " / " + str(dimension["applicable"]), dimension["rate"],
+            values = (str(counts["pass"]) + " / " + str(dimension.get("evaluated", dimension["applicable"])), dimension["rate"],
                       counts["fail"], counts["unknown"], counts["not_applicable"])
         else:
             measurement = dimension["measurement"]
             value = measurement["rate"] if dimension["kind"] == "ratio" else "均值 " + fmt(measurement["mean"])
-            values = ("已测量 " + str(counts["measured"]) + " / " + str(dimension["applicable"]), value,
+            values = ("已测量 " + str(counts["measured"]), value,
                       "—", counts["unknown"], counts["not_applicable"])
             detail = paragraph("独立测量汇总：" + json.dumps(measurement, ensure_ascii=False)) + detail
         rows += metric_detail_row("dimension-" + dimension["id"], dimension["name"], values, detail)
@@ -799,7 +812,7 @@ def render_dimension_summary(statistics, manifest):
 
 
 def metric_cells(label, metric):
-    return (label, str(metric["pass"]) + " / " + str(metric["total"]), metric["rate"],
+    return (label, str(metric["pass"]) + " / " + str(metric.get("evaluated", metric["total"])), metric["rate"],
             str(metric["fail"]), str(metric["unknown"]))
 
 
@@ -815,8 +828,8 @@ def render_current_metrics(statistics, manifest, reports):
             report = reports.get(case["case_key"])
             if report:
                 rows.extend((summary_case_link(case), esc(c["expected"]), esc(c["observed"]), esc(DIMENSION_STATUS_LABELS[c["status"]]))
-                            for c in report["checks"] if check_id is None or c["id"] == check_id)
-        return table(["案例", "原要求", "实际动作与结果", "判定"], rows) if rows else paragraph("缺少本轮可核验检查。")
+                            for c in report["checks"] if c["status"] == "fail" and (check_id is None or c["id"] == check_id))
+        return table(["案例", "原要求", "实际动作与结果", "判定"], rows) if rows else paragraph("本指标没有失败案例；全部检查保留在案例列表。")
 
     design = statistics["design_adherence"]
     label = "设计遵循率" if design["checks_complete"] else "已知检查通过占比（非完整设计遵循率）"
@@ -826,17 +839,18 @@ def render_current_metrics(statistics, manifest, reports):
         rows += metric_detail_row("execution", legacy["label"], metric_cells("", legacy)[1:] + ("—",), check_details("execution"))
     tools = statistics["tool_adherence"]
     label = "工具使用正确率" if tools["inventory_complete"] else "已知调用正确率"
-    breakdown = table(["工具名", "调用总数" if tools["inventory_complete"] else "已知调用数（下限）", "正确", "错误", "无法判断", "使用正确率"],
-                      [(esc(t["tool_name"]), str(t["total"]), str(t["pass"]), str(t["fail"]), str(t["unknown"]), t["rate"])
+    breakdown = table(["工具名", "调用总数" if tools["inventory_complete"] else "已知调用数（下限）", "可判定调用数", "正确", "错误", "无法判断", "使用正确率"],
+                      [(esc(t["tool_name"]), str(t["total"]), str(t.get("evaluated", t["total"])), str(t["pass"]), str(t["fail"]), str(t["unknown"]), t["rate"])
                        for t in statistics["tool_adherence_by_tool"]])
     rows += metric_detail_row("tools", label, metric_cells("", tools)[1:] + ("—",), breakdown)
     rows += render_dimension_summary(statistics, manifest)
-    return cards + paragraph("点击指标展开详情；业务维度各自独立，不混入设计检查或工具调用分母，不合成总分。") + table_markup(
-        ["分项指标", "通过 / 全部", "通过率 / 测量值", "失败", "无法判断", "不适用"], rows, ' id="audit-metrics-table"')
+    denominator_label = "通过 / 可判定" if statistics["statistics_schema_version"] >= 4 else "通过 / 全部"
+    return cards + paragraph("通过率仅计通过与失败；无法判断和不适用仍保留数量。除工具使用正确率外，指标展开只列失败案例；完整结果见案例列表。业务维度独立统计，不合成总分。") + table_markup(
+        ["分项指标", denominator_label, "通过率 / 测量值", "失败", "无法判断", "不适用"], rows, ' id="audit-metrics-table"')
 
 
 def render_metrics(statistics, manifest=None, reports=None):
-    if statistics["statistics_schema_version"] == 3:
+    if statistics["statistics_schema_version"] >= 3:
         return render_current_metrics(statistics, manifest, reports)
     counts, total = statistics["counts"], statistics["total"]
     cards = (("全部案例", total), ("通过", counts["pass"]), ("不通过", counts["fail"]), ("证据不足", counts["insufficient"])) if statistics["statistics_schema_version"] == 3 else (

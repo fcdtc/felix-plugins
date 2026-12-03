@@ -87,8 +87,8 @@ class DispatchContractTests(unittest.TestCase):
 
     def test_statistics_keep_builtin_custom_and_historical_denominators_separate(self):
         text = document("references/check-statistics.md")
-        self.assertRegex(text, r"设计遵循率\s*=.*checks.*pass.*真实报告 checks")
-        for concept in ("design_adherence_stats", "tool_adherence_stats", "statistics_schema_version=3", "statistics_schema_version=2", "不伪造真实 checks 数", "占位", "全部选定 case", "unknown", "not_applicable", "不混设计", "权重总分", "pass/fail/insufficient", "不从检查推算调用"):
+        self.assertRegex(text, r"设计遵循率\s*=.*真实报告 checks.*pass.*可判定 checks")
+        for concept in ("design_adherence_stats", "tool_adherence_stats", "statistics_schema_version=4", "统计 v3 保留原口径", "统计 v2", "evaluated", "pass＋fail", "不计通过率分母", "不伪造真实 checks 数", "占位", "全部选定 case", "unknown", "not_applicable", "不混设计", "权重总分", "pass/fail/insufficient", "不从检查推算调用"):
             with self.subTest(concept=concept):
                 self.assertIn(concept, text)
         self.assertIn("check-statistics.md", document("SKILL.md"))
@@ -129,7 +129,7 @@ class DispatchContractTests(unittest.TestCase):
 
     def test_acceptance_covers_new_versions_and_finite_queue_regressions(self):
         text = document("references/acceptance.md")
-        for concept in ("statistics", "版本2", "版本3", "v4", "input_rejected", "non_input_error", "三内置项", "自定义binary", "score/count/ratio", "attempt<2", "报告与退出", "自动目标", "恢复", "原worker", "summary", "精确调用集合"):
+        for concept in ("statistics", "版本2", "版本4", "冻结统计v3", "v4", "input_rejected", "non_input_error", "三内置项", "自定义binary", "score/count/ratio", "attempt<2", "报告与退出", "自动目标", "恢复", "原worker", "summary", "精确调用集合"):
             with self.subTest(concept=concept):
                 self.assertIn(concept, text)
 

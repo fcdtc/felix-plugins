@@ -266,7 +266,7 @@ class PrepareTests(unittest.TestCase):
         self.assertTrue(report["tool_usage_review"]["inventory_complete"])
         self.assertEqual(report["metrics"]["tool_calls"], len(report["tool_usage_review"]["calls"]))
         rules = "\n".join(contract["rules"])
-        for rule in ("全部调用索引", "calls 无缺项", "主线程再按复合 ID 核对集合", "初次错误和修正重试分别记一次", "修正不覆盖原 fail", "零调用 N/A", "tool-call-scoring.md", "工具遵循率=", "设计遵循率=", "设计遵循通过案例占比", "audit-brief.json", "历史职责", "focus/exclusions", "实际独立目的", "思考标签不是", "必要分页", "design 引用未续页证据", "禁止 completion_gate/smoothness", "verify-spec", "verify-citations", "report-ready 仍占槽"):
+        for rule in ("全部调用索引", "calls 无缺项", "主线程再按复合 ID 核对集合", "初次错误和修正重试分别记一次", "修正不覆盖原 fail", "零可判定调用 N/A", "tool-call-scoring.md", "工具正确率=", "设计遵循率=", "案例轴", "pass＋fail", "unknown 不计分母", "只显示失败案例", "audit-brief.json", "历史职责", "focus/exclusions", "实际独立目的", "思考标签不是", "必要分页", "design 引用未续页证据", "禁止 completion_gate/smoothness", "verify-spec", "verify-citations", "report-ready 仍占槽"):
             self.assertIn(rule, rules)
         self.assertNotIn("工具正确使用率=", rules)
         scoring = next(e for e in snapshot["files"] if e["path"] == "skill/references/tool-call-scoring.md")

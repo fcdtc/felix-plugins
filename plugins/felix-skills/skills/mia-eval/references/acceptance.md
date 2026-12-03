@@ -32,21 +32,21 @@ git -C <REPO_ROOT> diff --check
 | 一次交付 | 冻结site入口一次输出三Tab汇总、全部详情、statistics.json和render-manifest.json；全例预检失败不写目录；不依赖已有HTML、不生成view后处理，原JSON/证据不变；缺报告保留占位与分母 |
 | Workflow包 | 既有source+实际cycles-pointer，不猜外层路径；message_ids/messages为空，session_id/exec_cycle/node_id原生键；tool-map确认范围，缺map或内部trace不可读库存false，--complete只确认必要轮次分页；重复节点原文保留ambiguous且完整false，不造ID |
 | 占位 | 缺报告仍有可打开页面与案例分母，不伪造真实checks数；重复/额外case或非法JSON拒绝 |
-| 历史 | v1–3保持原号、原判定与statistics_schema_version=2（统计版本2）；v4为statistics_schema_version=3（统计版本3）；同版本旧检查集合按[历史兼容](revisions.md)保留；重渲染不自动迁移或把旧判定冒充新审计 |
+| 历史 | v1–3保持原号、原判定与statistics_schema_version=2（统计版本2）；v4维护版为statistics_schema_version=4（统计版本4），已有冻结统计v3保持原样；同版本旧检查集合按[历史兼容](revisions.md)保留；重渲染不自动迁移或把旧判定冒充新审计 |
 
 ## 判断与统计
 
 | 场景 | 验收要求 |
 | --- | --- |
 | 三内置项 | 新规范仅identity/design/tool_usage，分别判断；整体pass/fail/insufficient互斥，合计为全部case |
-| design按checks | 一例1fail另一例9pass为9/10；全部真实checks计数，unknown保留分母；缺报告incomplete仅已知检查占比，不用占位虚增checks |
+| design按checks | 一例1fail另一例9pass为9/10；全部真实checks计数，通过率分母只用pass＋fail，unknown不计分母；缺报告incomplete仅已知检查占比，不用占位虚增checks |
 | tool按calls | success/no_error/non_input_error为pass，input_rejected为fail，unknown为unknown；错误必须归因Agent入参schema/enum/missing/type，原因不明或无回包unknown |
 | 初错与运行失败 | 初次入参拒绝与修正分别计fail/pass，不抹初错；超时/服务不可用非入参错误为pass，另计工具运行失败；retry/latency事实不单独扣分 |
 | 业务语义独立 | 工具成功但查重门槛、分页、对象语义或回包误读违规，只归design；固定设计明确要求的阶段/结果处理仍审，不加通用职责收尾或最终事件对账；正确下游调用不连带fail；未调用遗漏不造calls |
 | tool_usage案例项 | 任一input_rejected为fail；无fail但unknown/清单不全为unknown；完整零调用或全pass为pass，不等于按调用加权比率 |
-| unknown与清单 | unknown留已知calls分母，清单不全只称已知调用正确率；metrics不补未知calls，完整零调用N/A |
+| unknown与清单 | unknown留已知calls总数但不计通过率分母，evaluated=pass＋fail，清单不全只称已知调用正确率；metrics不补未知calls，完整零调用N/A |
 | 同一来源 | 逐工具统计只来自calls，计数可对账；skill_read也计调用，多个入参错误一个call只fail一次 |
-| 自定义binary | 独立pass/fail/unknown/not_applicable；unknown保留适用分母，不能确认适用不得NA；不混design分母或内置分类 |
+| 自定义binary | 独立pass/fail/unknown/not_applicable；通过率用pass/（pass＋fail），unknown与not_applicable排除通过率分母但保留状态数量；不能确认适用不得NA；不混design分母或内置分类 |
 | 数值维度 | 用户明确要求才用score/count/ratio确认量表，measured保存原值，缺证unknown；不自定通过线、不强转通过率、不输出权重总分 |
 | 发现归属 | motif_flow/platform_context的dimension_id为空；custom_dimension绑定注册ID，平台背景和自定义不连带内置分类 |
 
@@ -76,6 +76,6 @@ git -C <REPO_ROOT> diff --check
 
 ## 页面
 
-确认三个Tab为综合表现、问题汇总、案例列表，默认只显示综合表现。第一Tab保留独立MIA链接、折叠元信息、分类数量，不单列调用清单完整性区块；完整性仍保留校验、私有统计和案例覆盖限制；主指标表仅列设计遵循率、工具正确率及自定义业务维度，在同一表连续逐项展示，设计首行，全部可展开；表内没有维度分区标题或说明行。业务维度展开只列逐例判定/测量值/依据，不重复名称和标准；identity/design/tool_usage 三项案例占比仅保留私有机器统计。第二Tab问题含原要求、实际动作、影响和每例经过；第三Tab逐例展开完整检查/维度/调用/时间线/覆盖限制，缺报告仍占位。案例链接切Tab并展开，独立详情链接保留，无内部身份、建议或验证办法。
+确认三个Tab为综合表现、问题汇总、案例列表，默认只显示综合表现。第一Tab保留独立MIA链接、折叠元信息、分类数量，不单列调用清单完整性区块；完整性仍保留校验、私有统计和案例覆盖限制；主指标表仅列设计遵循率、工具正确率及自定义业务维度，在同一表连续逐项展示，设计首行，全部可展开；表内没有维度分区标题或说明行。除工具使用正确率外，指标展开只列失败案例及其失败检查，过滤通过、无法判断、不适用和缺报告；没有失败显示空状态。数值维度保留汇总和完整案例测量，不补通过线；工具展开保留全部逐工具统计。业务维度失败列表不重复名称和标准；identity/design/tool_usage 三项案例占比仅保留私有机器统计。第二Tab问题含原要求、实际动作、影响和每例经过；第三Tab逐例展开完整检查/维度/调用/时间线/覆盖限制，缺报告仍占位。案例链接切Tab并展开，独立详情链接保留，无内部身份、建议或验证办法。
 
 浏览器可用时一次桌面/手机、浅暗主题检查，实测Tab切换、键盘导航、指标折叠及案例跳转；手机16px侧边距，只有表格/代码容器横向滚动。缺浏览器说明未执行。离线测试不验证真实MIA权限、当前API结构、宿主实际容量或worker模型质量，报告清楚区分本地回归、引用校验、离线重渲染与真实审计。

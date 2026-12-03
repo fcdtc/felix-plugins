@@ -956,15 +956,16 @@ process.stdout.write("ok");
         self.assertEqual(result.returncode, 0, result.stderr)
         output = json.loads(result.stdout)
         self.assertEqual(output["counts"], {"pass": 2, "fail": 1, "insufficient": 1})
-        self.assertEqual(output["statistics_schema_version"], 3)
-        self.assertEqual(output["tool_adherence"], {"total": 5, "pass": 3, "fail": 1, "unknown": 1, "incomplete_cases": 1, "inventory_complete": False, "rate": "60.0%"})
+        self.assertEqual(output["statistics_schema_version"], 4)
+        self.assertEqual(output["tool_adherence"], {"total": 5, "evaluated": 4, "pass": 3, "fail": 1, "unknown": 1, "incomplete_cases": 1, "inventory_complete": False, "rate": "75.0%"})
         self.assertNotIn("tool_usage", output)
         self.assertEqual(renderer.load_json(dest / "manifest.json")["schema_version"], 4)
         demo_manifest = renderer.load_json(dest / "manifest.json")
         demo_reports = {case["case_key"]: renderer.load_json(dest / "reports" / (case["case_key"] + ".json")) for case in demo_manifest["cases"]}
         expected_design = renderer.design_adherence_stats(demo_manifest, demo_reports)
-        self.assertEqual(output["design_adherence"], dict(expected_design, rate=renderer.ratio(expected_design["pass"], expected_design["total"])))
-        self.assertEqual(output["tool_adherence"], dict(renderer.tool_adherence_stats(demo_manifest, demo_reports), rate="60.0%"))
+        evaluated = expected_design["pass"] + expected_design["fail"]
+        self.assertEqual(output["design_adherence"], dict(expected_design, evaluated=evaluated, rate=renderer.ratio(expected_design["pass"], evaluated)))
+        self.assertEqual(output["tool_adherence"], dict(renderer.tool_adherence_stats(demo_manifest, demo_reports), evaluated=4, rate="75.0%"))
         self.assertIn("合成", (dest / "index.html").read_text())
         for file in [dest / "index.html"] + list((dest / "cases").glob("*.html")):
             parser = Links()

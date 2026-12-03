@@ -10,7 +10,7 @@ Workflow 使用 `(session_id, exec_cycle, node_id)` 原生复合键，字段取�
 
 - inventory_complete=true：必要轮次和调用索引完整，已知调用无缺项。
 - inventory_complete=false：只列已知实际调用，未知总量不补写；身份或关联缺失保留缺口。
-- 已知调用缺回包仍保留 status=unknown，不能删分母。
+- 已知调用缺回包仍保留 status=unknown 和调用总数，不计可判定通过率分母。
 - metrics.tool_calls 未知为 null；清单完整等于 calls 长度，不完整不得小于已知调用数。汇总只用 calls，不按 metrics 补未见调用。
 - skill_read、skill_read_file 等读取也计实际调用。固定设计要求但未调用的动作归 design，不造 calls、不计调用分母。
 - 缺报告视为清单不完整；零已知调用不等于已证实零调用。
@@ -60,6 +60,6 @@ fail 必须有拒绝证据并归因 Agent 实际入参，不能只因看到 erro
 
 ## 加权统计
 
-**工具正确率 = 全部选定 case 的 calls 中 pass 数 / 全部已知实际 calls 数。** pass、fail、unknown 均计分母，只 pass 计分子。先加调用数再算比率，不平均案例比例：一例 1 次 fail，另一例 9 次 pass 为 9/10=90%，不是 50%。完整零调用显示 N/A。
+**工具正确率 = 全部选定 case 的 calls 中 pass 数 / 可判定调用数（pass＋fail）。** unknown 不计通过率分母，仍保留在已知 calls 总数及逐调用详情中。先加调用数再算比率，不平均案例比例：一例 1 次 fail，另一例 9 次 pass 为 9/10=90%，不是 50%；另有未知调用也不改变这个可判定比例。没有可判定调用显示 N/A。
 
-任何选定 case 的 inventory 不完整或缺报告时，只声称“已知调用正确率”，保存不完整 case 数与已知调用下限，不假造未知总量。逐工具从同一 calls 分组，pass/fail/unknown 和总数分别可对账；服务运行失败单独列数，不能从 pass 数减掉。case 工具检查归纳及内置分类见[审计标准](audit-rubric.md)，检查/案例分母与历史统计见[检查统计](check-statistics.md)。
+任何选定 case 的 inventory 不完整或缺报告时，只声称“已知调用正确率”，保存不完整 case 数与已知调用下限，不假造未知总量。逐工具从同一 calls 分组，pass/fail/unknown、总数及 evaluated=pass＋fail 分别可对账；工具指标展开保留全部逐工具统计，不只显示失败；服务运行失败单独列数，不能从 pass 数减掉。case 工具检查归纳及内置分类见[审计标准](audit-rubric.md)，检查/案例分母与历史统计见[检查统计](check-statistics.md)。
