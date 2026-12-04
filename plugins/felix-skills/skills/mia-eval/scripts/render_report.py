@@ -816,11 +816,24 @@ def metric_cells(label, metric):
             str(metric["fail"]), str(metric["unknown"]))
 
 
-def render_current_metrics(statistics, manifest, reports):
+def render_case_statistics(statistics):
+    """分类数量只排版，不改变新旧统计口径。"""
     counts = statistics["counts"]
-    cards = '<div class="stats">' + ''.join('<div class="stat"><span>' + label + '</span><strong>' + str(value) + '</strong></div>'
-            for label, value in (("全部案例", statistics["total"]), ("通过", counts["pass"]),
-                                 ("不通过", counts["fail"]), ("证据不足", counts["insufficient"]))) + '</div>'
+    labels = [("全部案例", statistics["total"], "total", ""),
+              ("通过" if statistics["statistics_schema_version"] >= 3 else "顺畅通过", counts["pass"], "pass", "✓"),
+              ("不通过", counts["fail"], "fail", "×")]
+    if statistics["statistics_schema_version"] < 3:
+        labels.append(("恢复/挣扎", counts["recovered"], "recovered", "↻"))
+    labels.append(("证据不足", counts["insufficient"], "insufficient", "?"))
+    return '<div class="stats">' + ''.join(
+        '<div class="stat" data-status="' + status + '"><span>' +
+        ('<span class="state-icon" aria-hidden="true">' + icon + '</span>' if icon else '') +
+        label + '</span><strong>' + str(value) + '</strong></div>'
+        for label, value, status, icon in labels) + '</div>'
+
+
+def render_current_metrics(statistics, manifest, reports, include_case_statistics=True):
+    cards = render_case_statistics(statistics) if include_case_statistics else ""
 
     def check_details(check_id=None):
         rows = []
@@ -845,20 +858,14 @@ def render_current_metrics(statistics, manifest, reports):
     rows += metric_detail_row("tools", label, metric_cells("", tools)[1:] + ("—",), breakdown)
     rows += render_dimension_summary(statistics, manifest)
     denominator_label = "通过 / 可判定" if statistics["statistics_schema_version"] >= 4 else "通过 / 全部"
-    return cards + paragraph("通过率仅计通过与失败；无法判断和不适用仍保留数量。除工具使用正确率外，指标展开只列失败案例；完整结果见案例列表。业务维度独立统计，不合成总分。") + table_markup(
-        ["分项指标", denominator_label, "通过率 / 测量值", "失败", "无法判断", "不适用"], rows, ' id="audit-metrics-table"')
+    return cards + table_markup(
+        ["分项指标", denominator_label, "通过率 / 测量值", "失败", "无法判断", "不适用"], rows, ' id="audit-metrics-table"') + '<p class="metric-note">通过率仅计通过与失败；无法判断和不适用仍保留数量。除工具使用正确率外，指标展开只列失败案例；完整结果见案例列表。业务维度独立统计，不合成总分。</p>'
 
 
-def render_metrics(statistics, manifest=None, reports=None):
+def render_metrics(statistics, manifest=None, reports=None, include_case_statistics=True):
     if statistics["statistics_schema_version"] >= 3:
-        return render_current_metrics(statistics, manifest, reports)
-    counts, total = statistics["counts"], statistics["total"]
-    cards = (("全部案例", total), ("通过", counts["pass"]), ("不通过", counts["fail"]), ("证据不足", counts["insufficient"])) if statistics["statistics_schema_version"] == 3 else (
-        ("全部案例", total), ("顺畅通过", counts["pass"]), ("不通过", counts["fail"]),
-        ("恢复/挣扎", counts["recovered"]), ("证据不足", counts["insufficient"]))
-    content = '<div class="stats">' + "".join(
-        '<div class="stat"><span>' + label + '</span><strong>' + str(value) + '</strong></div>'
-        for label, value in cards) + '</div>'
+        return render_current_metrics(statistics, manifest, reports, include_case_statistics)
+    content = render_case_statistics(statistics) if include_case_statistics else ""
     design = statistics["design_adherence"]
     label = "设计遵循率" if design["checks_complete"] else "已知检查通过占比（非完整设计遵循率）"
     rows = table_row(metric_cells(esc(label), design))
@@ -917,7 +924,7 @@ def render_summary(manifest, reports, synthesis, missing_pages, statistics=None)
     if tools is None:
         meta += paragraph("历史 v1/v2 格式没有逐调用判定；工具遵循率为 N/A，不从 checks 或工具错误计数推造 calls。历史案例轴保留原统计口径，本次只是重新渲染，不是重新审计。")
     task = ('<a href="' + esc(manifest["task_url"]) + '" target="_blank" rel="noopener noreferrer">评测任务</a>') if manifest["task_url"] else "未提供"
-    stats = render_metrics(statistics, manifest, reports)
+    stats = render_metrics(statistics, manifest, reports, include_case_statistics=False)
     issues = []
     for issue in sorted(synthesis["issues"], key=lambda item: (item["priority"], item["id"])):
         examples = []
@@ -927,7 +934,8 @@ def render_summary(manifest, reports, synthesis, missing_pages, statistics=None)
             link = summary_case_link(case, str(case["ordinal"]) + " · " + case["title"])
             examples.append('<li>' + link + paragraph(example["description"]) + '</li>')
         issues.append('<article><h3>' + esc(issue["priority"] + " · " + issue["title"]) + '</h3>' + paragraph("层级：" + issue["layer"]) + paragraph("问题：" + issue["problem"]) + '<p>具体 case（涉及 ' + str(len(examples)) + ' 个 case）：</p><ul>' + "".join(examples) + '</ul></article>')
-    return page("summary.html", dict(TITLE=esc(manifest["title"]), TASK_LINK=task, META=meta, STATS=stats,
+    return page("summary.html", dict(TITLE=esc(manifest["title"]), TASK_LINK=task, META=meta,
+                                     CASE_STATS=render_case_statistics(statistics), STATS=stats,
                                      ISSUES="".join(issues) or paragraph("未发现本次范围内的问题"),
                                      CASES=render_case_tab(manifest, reports)))
 

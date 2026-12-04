@@ -53,6 +53,50 @@ class PresentationTests(unittest.TestCase):
         ids = [attrs["id"] for tag, attrs in parser.nodes if "id" in attrs]
         self.assertEqual(len(ids), len(set(ids)))
 
+    def test_brief_layout_has_one_case_summary_before_metrics(self):
+        for version in (1, 2, 3, 4):
+            with self.subTest(version=version):
+                manifest, reports, synthesis = renderer.demo_data(version=version)
+                before = copy.deepcopy((manifest, reports, synthesis))
+                statistics = renderer.audit_statistics(manifest, reports)
+                page = renderer.render_summary(manifest, reports, synthesis, set())
+                overview = page.split('<div id="overview"', 1)[1].split('<div id="issues"', 1)[0]
+                rail, metrics = overview.split('<section class="metrics-panel"', 1)
+                self.assertIn('<aside class="report-rail" aria-label="案例概况">', rail)
+                self.assertEqual(overview.count('<div class="stats">'), 1)
+                self.assertNotIn('<div class="stats">', metrics)
+                self.assertIn('data-status="total"', rail)
+                self.assertIn('data-status="insufficient"', rail)
+                self.assertIn('class="evaluation-link"', rail)
+                self.assertIn('id="metadata-details"', rail)
+                self.assertNotIn('id="metadata-details" class="metadata-details" open', rail)
+                if version < 4:
+                    self.assertIn('data-status="recovered"', rail)
+                self.assertEqual((manifest, reports, synthesis), before)
+                self.assertEqual(renderer.audit_statistics(manifest, reports), statistics)
+
+    def test_metrics_public_helper_keeps_case_summary_by_default(self):
+        statistics = renderer.audit_statistics(self.manifest, self.reports)
+        default = renderer.render_metrics(statistics, self.manifest, self.reports)
+        metrics_only = renderer.render_metrics(statistics, self.manifest, self.reports, include_case_statistics=False)
+        self.assertIn('<div class="stats">', default)
+        self.assertNotIn('<div class="stats">', metrics_only)
+        self.assertEqual(default, renderer.render_case_statistics(statistics) + metrics_only)
+
+    def test_brief_mobile_keeps_all_metric_status_counts(self):
+        style = (ROOT / "templates/style.css").read_text()
+        for index, label in ((4, "失败"), (5, "无法判断"), (6, "不适用")):
+            self.assertIn(f'.metric-row > td:nth-child({index})::before {{ content: "{label}";', style)
+        self.assertNotIn('td:nth-child(n + 4) { display: none;', style)
+        self.assertIn(':root:not([data-theme="light"])', style)
+        self.assertIn(':root[data-theme="dark"]', style)
+
+    def test_brief_collapsed_metadata_and_mobile_links_keep_their_boxes(self):
+        style = (ROOT / "templates/style.css").read_text()
+        self.assertIn('.metadata-details:not([open]) > .metadata-body { display: none; }', style)
+        self.assertIn('.metric-detail table { width: max-content; min-width: 100%; }', style)
+        self.assertIn('.metric-detail a { display: inline-block; max-width: 100%; }', style)
+
     def test_business_dimensions_share_top_table_without_repeated_name_or_standard(self):
         page = self.page()
         metrics = page.split('id="audit-metrics-table"', 1)[1].split('<div id="issues"', 1)[0]

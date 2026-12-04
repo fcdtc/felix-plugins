@@ -8,12 +8,12 @@
 <title>评测审计总览</title>
 <style>{{STYLE}}</style>
 </head>
-<body>
+<body class="summary-report">
 <main>
-<header>
-<p class="eyebrow">本地私有报告 · 固定模板 · 脚本重算</p>
+<header class="report-header">
 <h1>{{TITLE}}</h1>
-<nav aria-label="外观"><label for="theme-choice">主题</label><select id="theme-choice"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></nav>
+<div class="header-tools"><p class="eyebrow">本地私有报告</p>
+<nav aria-label="外观"><label for="theme-choice">主题</label><select id="theme-choice"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></nav></div>
 </header>
 <nav class="report-tabs" role="tablist" aria-label="报告内容">
 <button id="tab-overview" role="tab" type="button" aria-selected="true" aria-controls="overview">综合表现</button>
@@ -21,14 +21,20 @@
 <button id="tab-cases" role="tab" type="button" aria-selected="false" aria-controls="cases" tabindex="-1">案例列表</button>
 </nav>
 <div id="overview" class="report-panel" role="tabpanel" aria-labelledby="tab-overview">
-<section aria-label="评测链接与元信息">
+<div class="overview-layout">
+<aside class="report-rail" aria-label="案例概况">
+<p class="rail-heading">案例概况</p>
+{{CASE_STATS}}
+<section class="report-context" aria-label="评测链接与元信息">
 <p class="evaluation-link">评测 MIA 链接：{{TASK_LINK}}</p>
 <details id="metadata-details" class="metadata-details">
 <summary id="meta-heading"><span>元信息</span><span class="metadata-collapsed">展开 ▾</span><span class="metadata-expanded">收起 ▴</span></summary>
 <div class="metadata-body">{{META}}</div>
 </details>
 </section>
-<section aria-labelledby="rate-heading"><h2 id="rate-heading" class="rate">综合表现</h2>{{STATS}}</section>
+</aside>
+<section class="metrics-panel" aria-labelledby="rate-heading"><h2 id="rate-heading" class="rate">综合表现</h2>{{STATS}}</section>
+</div>
 </div>
 <div id="issues" class="report-panel" role="tabpanel" aria-labelledby="tab-issues" hidden>
 <section aria-labelledby="issues-heading"><h2 id="issues-heading">问题汇总</h2>{{ISSUES}}</section>
