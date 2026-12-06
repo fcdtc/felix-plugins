@@ -41,7 +41,8 @@
       "environment_requirements": [
         "官方 miacli skill、其已暴露的 pony-mia CLI 与目标 MIA 空间只读权限；Agent 和 Workflow 固定设计及既有运行取证，不运行模型或修改平台",
         "宿主支持每 case 全新子代理且一次评全部维度；效率优先由主 Agent 自主调整并发，在考虑外部占用的实际容量内滚动填槽，原 worker 有限返修，不绕权限或容量；分析消耗模型 tokens",
-        "Python 3.9 或更新版本及标准库用于冻结统一 audit_spec、设计来源与用户原文 hash、单例 packet、调度记账、v4 报告校验与统计；浏览器可直接打开私有离线报告"
+        "Python 3.9 或更新版本及标准库用于冻结统一 audit_spec、设计来源与用户原文 hash、单例 packet、调度记账、v4 报告校验与统计；浏览器可直接打开私有离线报告",
+        "Context 本地估算可选依赖 transformers 及已核实匹配模型的本地 tokenizer/聊天模板；仅本地加载且不执行自定义代码，不自动安装或下载，缺少时显示无法估算，不影响其他指标"
       ]
     },
     "note": {"support": "claude-and-codex"},

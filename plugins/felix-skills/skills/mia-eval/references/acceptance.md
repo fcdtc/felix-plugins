@@ -1,6 +1,6 @@
 # 技能维护验收
 
-维护仅运行离线测试、结构/统计回归与可用时一次合成页面浏览器检查，不操作真实 MIA 或模型。规则测试、合成页和离线重渲染不证明真实 worker 判断质量或 Agent 效果。
+维护默认仅运行离线测试、结构/统计回归与可用时一次合成页面浏览器检查。用户明确要求查证既有平台字段时，可按官方 CLI 最小只读抽样；真实证据留在私有目录，测试仍用匿名合成数据，不启动评测、模型运行或平台写入。规则测试、合成页和离线重渲染不证明真实 worker 判断质量或 Agent 效果。
 
 ## 本地命令
 
@@ -48,6 +48,7 @@ git -C <REPO_ROOT> diff --check
 | 同一来源 | 逐工具统计只来自calls，计数可对账；skill_read也计调用，多个入参错误一个call只fail一次 |
 | 自定义binary | 独立pass/fail/unknown/not_applicable；通过率用pass/（pass＋fail），unknown与not_applicable排除通过率分母但保留状态数量；不能确认适用不得NA；不混design分母或内置分类 |
 | 数值维度 | 用户明确要求才用score/count/ratio确认量表，measured保存原值，缺证unknown；不自定通过线、不强转通过率、不输出权重总分 |
+| Token 口径 | 对照[token 规则](token-usage.md)：主累计输入＋输出精确求和，工具内部另计不混入。最终输入＋输出由匹配的本地 tokenizer 估算；缺依赖、模型匹配、完整正文或多模态支持时 unknown。重复 invocation 拒绝叠加，相同用量的不同调用分别累计，总量矛盾拒绝，缺值非零。新增 token_usage 校验非负整数/状态/引用；旧 v4 缺省兼容未知。案例概况两项平均各用已知分母并标覆盖，单例独立/内嵌详情一致，匿名 demo 含未知示例 |
 | 发现归属 | motif_flow/platform_context的dimension_id为空；custom_dimension绑定注册ID，平台背景和自定义不连带内置分类 |
 
 ## 匿名行为边界

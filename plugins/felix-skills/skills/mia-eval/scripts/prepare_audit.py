@@ -537,7 +537,8 @@ def report_contract(renderer, source, audit_spec=None):
         "object_fields": objects,
         "enums": enums,
         "required_check_ids": sorted(renderer.required_checks(manifest)),
-        "numeric_nullable_fields": ["case.timeline[].duration_ms"] + ["case.metrics." + key for key in renderer.METRICS],
+        "numeric_nullable_fields": ["case.timeline[].duration_ms"] + ["case.metrics." + key for key in renderer.METRICS] + ["case.token_usage.cumulative." + key for key in ("prompt_tokens", "completion_tokens", "total_tokens")] + ["case.token_usage.context.tokens"],
+        "optional_object_fields": {"case": ["token_usage"]},
         "rules": [
             "对象字段必需且仅允许 object_fields 所列字段；数组可为空，ID 和关联字段用字符串。",
             "tool_usage_review 必需且仅含 inventory_complete:boolean 与 calls:array；Agent calls 每项含 message_id/tool_call_id/tool_name/status/reason/outcome 字符串与 evidence_refs 字符串数组；Workflow 原生调用用 session_id/exec_cycle/node_id 替代 message_id/tool_call_id，exec_cycle 是非负整数。",
@@ -566,6 +567,8 @@ def report_contract(renderer, source, audit_spec=None):
             "checks/evidence_index/findings 的 id 与 timeline 的正整数 step 各自唯一。",
             "evidence_refs 引用本报告 evidence_index；非 unknown 检查、confirmed 发现与已判定维度必须有引用；schema4 无 struggles 字段。",
             "metrics 与 duration_ms 未提供用 null；已提供须非负有限数值，不能用 bool。",
+            "新报告填写 token_usage；旧 v4 缺省兼容为未知。先读 skill/references/token-usage.md，使用离线 token_usage.py 计算已核实主模型终态累计及匹配本地 tokenizer 的 Context 估算；无 tokenizer 或完整输入输出时 context 保持 unknown。",
+            "token_usage.cumulative 的 measured 为完整主 Agent 累计输入+输出，不含工具内部模型；context 的 estimated 为最后一步输入+最终输出的本地分词估算。已知数值是非负整数且必须引用 evidence_index，unknown 数值为 null。汇总两项分别按已知 case 求平均并标覆盖数量，不把缺报告或未知当零。",
             "thinking 缺失不阻断通过；baseline/trace 不完整、必要检查或判定 unknown 不能认领通过。",
             "工具 Mock 不等于 Agent 失败。分类/比率由固定 renderer 重算。",
         ],

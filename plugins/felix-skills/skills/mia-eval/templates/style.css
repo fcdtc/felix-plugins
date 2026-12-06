@@ -72,6 +72,8 @@ select { max-width: 100%; min-width: 0; font: inherit; color: var(--fg); backgro
 .state-icon { font: 600 .8125rem/1 var(--font-body); }
 .stat[data-status="pass"] .state-icon { color: var(--good); }
 .stat[data-status="fail"] .state-icon { color: var(--bad); }
+.token-stats { font-variant-numeric: tabular-nums; }
+.token-stats small { color: var(--muted); font-size: .75rem; }
 .report-context { display: grid; gap: 1rem; }
 .evaluation-link { margin: 0; font-size: .8125rem; }
 .metadata-details { min-width: 0; border-top: 1px solid var(--line); }

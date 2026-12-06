@@ -58,4 +58,4 @@ pass/fail 附规则和执行引用，unknown 写具体缺口。finding.scope 使
 
 P0 是关键对象关联、越权或关键结果处理违规；P1 是阶段遗漏、硬门槛或内容范围违约；P2 是次要规范或陈述错误。归最早已证实层，不强归模型。retry 次数、latency 与工具运行失败只记录事实，不单设恢复/挣扎分类或因耗时扣分。
 
-checks 与案例统计见[检查统计](check-statistics.md)，calls 见[工具统计](tool-call-scoring.md)。各项独立，业务语义错误不连带调用 fail。usage 只累计已确认不重复快照；字段缺失 null，工具耗时、总耗时与并行关键路径不混算，不能相减编造思考耗时或优化收益。
+checks 与案例统计见[检查统计](check-statistics.md)，calls 见[工具统计](tool-call-scoring.md)。各项独立，业务语义错误不连带调用 fail。Token 依[资源口径](token-usage.md)区分累计消耗与最终上下文；同一运行的累计快照只取一份，只有范围不重叠的调用用量可相加。字段缺失 null，工具耗时、总耗时与并行关键路径不混算，不能相减编造思考耗时或优化收益。

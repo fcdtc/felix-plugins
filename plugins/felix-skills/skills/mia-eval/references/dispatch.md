@@ -105,7 +105,7 @@ manifest={RUN_DIR}/manifest.json
 2. 读完整本例输入和全部实际调用。Agent已有history完整字段直接复用，只补packet列出的缺项debug；必要时用冻结prepare packet产生新目录。Workflow只读官方get/debug-result既有session，用冻结workflow_packet.py --source --cycles-pointer --graph-id --session-id --tool-map --out生成真实节点包；完整分页后才--complete，LLM内部trace不可读/未确认加--internal-calls-unavailable。先读acquisition.md的Workflow包规则，不能把所有节点当工具或伪造message/tool_call ID。思考与累计Prompt按必要定位读，不重拉共享设计。
 3. 对全部audit_spec.checks逐项填expected/observed/status与规则、执行引用；恰好包含注册ID，不增删。identity/design/tool_usage各自判断。固定设计明确要求的阶段、分页、结果处理，以及业务前置、对象语义、误读等归design，不另加通用收尾要求，不连带调用fail。
 4. 读冻结references/tool-call-scoring.md。tool_usage_review.calls覆盖全部packet已知调用复合ID集合与顺序，不只比数量；outcome决定status，初错与实际retry分别保留。input_rejected必须证实Agent入参拒绝，服务超时等non_input_error为pass另记运行失败，原因不明/无回包为unknown。清单不全明确标识，已知调用无缺项，不造未发生调用。
-5. 读冻结references/dimensions.md与check-statistics.md。dimensions恰好覆盖全部注册ID，按kind与已确认量表填id/status/reason/value/evidence_refs；unknown适用不能NA。自定义结果不混设计分母或整体分类，retry/latency只记事实，不设权重总分。
+5. 读冻结references/dimensions.md与check-statistics.md。dimensions恰好覆盖全部注册ID，按kind与已确认量表填id/status/reason/value/evidence_refs；unknown适用不能NA。自定义结果不混设计分母或整体分类，retry/latency只记事实，不设权重总分。按references/token-usage.md，用冻结token_usage.py生成并填写token_usage：完整主模型累计输入＋输出；最后一步输入＋最终输出的匹配本地tokenizer估算。缺用量、完整内容或匹配tokenizer时对应项unknown，附具体原因与来源；不运行模型、不以字符比例或S/N代替。
 6. evidence_index引用直接复制packet的source+locator，按input-index核实根类型。verify-citations解析引用与hash，unchecked来源仍定点人工核对。JSON为schema_version=4，保存audit_spec_sha256及本例packet_index绝对路径，全部注册项、必要消息与已知calls通过冻结case校验后渲染。使用原样冻结输出，不自行编写页面或修改成品HTML；主线程site直接读取JSON生成最终三Tab报告。
 
 python3 -I -B "{FROZEN_SKILL_ROOT}/scripts/prepare_audit.py" verify-citations --packet "{packet_index}" --report "{RUN_DIR}/reports/{case_key}.json" --snapshot "{RUN_DIR}/runtime/snapshot.json"

@@ -99,7 +99,7 @@ index.motif_type=workflow，messages=[]；manifest.cases.message_ids=[]，不套
 | 人工评分/评论 | 导出明确列、已核实metric_scores内容 | 指标定义不等于实际评分；空值不等于通过 |
 | 调用 | cycle.agent_tool_calls、debug.tool_calls_json、原始tool事件 | 按(message_id,tool_call_id)关联；有的简表缺error，补原始事件 |
 | 可见思考 | debug.raw_events_json中的thinking_payload等实际字段 | runtime_segments可能只含text/tool。无思考事件记missing，不用最终输出或自己推测补齐 |
-| 时间、token、终态 | debug.runtime_usage_json、原始observation/terminal事件、导出统计 | 避免重复累加多份累计快照。字段缺失null，正常结束不代表业务完成 |
+| 时间、token、终态 | debug.runtime_usage_json、原始observation/terminal事件、导出统计 | Token 按[独立口径](token-usage.md)区分主模型累计、子调用覆盖与最终上下文；缺失 null，正常结束不代表业务完成 |
 | SP/PE及每轮模型输入 | debug.sp/pe、runtime_steps_json里的prompt_built、原始debug_payload | 快照优先，记录可见性；敏感信息留私有证据 |
 | Skill/Tool固定配置 | Agent指定版本、component固定版本、实际读取回包 | skill_meta只含名称描述/版本时不是正文；缺文件树不可称完整设计 |
 | 失败运行 | record.fail_type、cycle.exec_error、工具error和终态 | 失败case可能没有Session/debug，仍进分母 |

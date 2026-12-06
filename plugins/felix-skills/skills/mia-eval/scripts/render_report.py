@@ -71,9 +71,49 @@ def require(condition, message):
         raise ContractError(message)
 
 
-def fields(value, names, where):
+def fields(value, names, where, optional=""):
     require(isinstance(value, dict), where + " 必须是对象")
-    require(set(value) == set(names.split()), where + " 字段不匹配；必需且仅允许 " + names)
+    required = set(names.split())
+    require(required <= set(value) <= required | set(optional.split()),
+            where + " 字段不匹配；必需 " + names + ("；可选 " + optional if optional else ""))
+
+
+def empty_token_usage(reason="缺少主 Agent Token 用量证据；不从旧 metrics 推断统计范围"):
+    """返回独立的未知值对象；历史 schema 不自动补字段。"""
+    return {
+        "cumulative": {"status": "unknown", "total_tokens": None, "prompt_tokens": None,
+                       "completion_tokens": None, "reason": reason, "evidence_refs": []},
+        "context": {"status": "unknown", "tokens": None, "method": "", "model": "",
+                    "tokenizer": "", "reason": reason, "evidence_refs": []},
+    }
+
+
+def validate_token_usage(value, refs):
+    fields(value, "cumulative context", "token_usage")
+    cumulative, context = value["cumulative"], value["context"]
+    fields(cumulative, "status total_tokens prompt_tokens completion_tokens reason evidence_refs", "token_usage.cumulative")
+    fields(context, "status tokens method model tokenizer reason evidence_refs", "token_usage.context")
+    for key, item, known_status, numeric in (
+        ("cumulative", cumulative, "measured", ("total_tokens", "prompt_tokens", "completion_tokens")),
+        ("context", context, "estimated", ("tokens",)),
+    ):
+        where = "token_usage." + key
+        enum(item["status"], known_status + " unknown", where + ".status")
+        text(item["reason"], where + ".reason")
+        known = item["status"] == known_status
+        refs(item, where, known)
+        for name in numeric:
+            if known:
+                number(item[name], where + "." + name, integer=True, nullable=False)
+            else:
+                require(item[name] is None, where + "." + name + " 未知时必须为 null")
+    if cumulative["status"] == "measured":
+        require(cumulative["total_tokens"] == cumulative["prompt_tokens"] + cumulative["completion_tokens"],
+                "token_usage.cumulative.total_tokens 必须等于 prompt_tokens + completion_tokens")
+    for name in ("method", "model", "tokenizer"):
+        text(context[name], "token_usage.context." + name, empty=context["status"] == "unknown")
+    if context["status"] == "estimated":
+        require(context["method"] == "local_tokenizer", "token_usage.context.method 必须为 local_tokenizer")
 
 
 def text(value, where, empty=False):
@@ -221,7 +261,8 @@ def validate_case(value, manifest):
     require(value["schema_version"] == manifest["schema_version"], "case 与 manifest schema_version 必须一致；历史报告须重新审计而非改标签")
     names = "schema_version case_key title summary identity context verdict coverage checks timeline findings metrics limitations evidence_index"
     names += " audit_spec_sha256 packet_index dimensions" if current(value) else " struggles"
-    fields(value, names + (" tool_usage_review" if value["schema_version"] >= 3 else ""), "case")
+    fields(value, names + (" tool_usage_review" if value["schema_version"] >= 3 else ""), "case",
+           optional="token_usage" if current(value) else "")
     if current(value):
         digest(value["audit_spec_sha256"], "case.audit_spec_sha256")
         require(value["audit_spec_sha256"] == manifest["audit_spec_sha256"], "case 使用了不同的统一评测规范")
@@ -258,6 +299,9 @@ def validate_case(value, manifest):
         unique(item["evidence_refs"], where + ".evidence_refs")
         require(all(ref in ids for ref in item["evidence_refs"]), where + " evidence_refs 引用不存在")
         require(not required or bool(item["evidence_refs"]), where + " 必须至少关联一条证据")
+
+    if "token_usage" in value:
+        validate_token_usage(value["token_usage"], refs)
 
     for check in value["checks"]:
         fields(check, "id requirement expected observed status evidence_refs", "check")
@@ -608,6 +652,56 @@ def render_dimensions(manifest, report):
     return '<section><h2>自定义评测维度</h2>' + (table(["维度", "评测标准", "判定", "测量值", "依据与缺口"], rows) if rows else paragraph("本轮未添加自定义维度。")) + '</section>'
 
 
+TOKEN_SCOPE = "仅主 Agent 模型调用，不含工具内部模型。累计总 Token 为所有 step 的 input + output；Context 占用为最后一步输入 + 最终输出。"
+TOKEN_LIMITS = "Context 由本地 tokenizer 估算，不代表服务端精确计数、峰值或模型窗口占比；可能受消息封装及不可见内容影响。"
+
+
+def token_text(value, estimated=False):
+    if value is None:
+        return "无法估算" if estimated else "无法统计"
+    # 原始计数保留整数；案例均值最多显示两位小数。
+    formatted = format(value, ",") if type(value) is int else format(value, ",.2f").rstrip("0").rstrip(".")
+    return formatted + " Token"
+
+
+def render_token_usage(report):
+    usage = report.get("token_usage", empty_token_usage())
+    cumulative, context = usage["cumulative"], usage["context"]
+    rows = [("累计总 Token（精确）", esc(token_text(cumulative["total_tokens"])), esc(cumulative["reason"])),
+            ("Context 占用（估算）", esc(token_text(context["tokens"], True)), esc(context["reason"]))]
+    content = table(["Token 指标", "值", "依据与缺口"], rows) + paragraph(TOKEN_SCOPE)
+    if context["status"] == "estimated":
+        content += paragraph("估算方法：本地 tokenizer（" + context["method"] + "）；模型：" + context["model"] + "；tokenizer：" + context["tokenizer"] + "。")
+    return content + paragraph(TOKEN_LIMITS)
+
+
+def token_usage_statistics(manifest, reports):
+    result = {}
+    for key, status, field in (("cumulative", "measured", "total_tokens"), ("context", "estimated", "tokens")):
+        values = []
+        for case in manifest["cases"]:
+            usage = reports.get(case["case_key"], {}).get("token_usage", empty_token_usage())
+            if usage[key]["status"] == status:
+                values.append(usage[key][field])
+        total, known = len(manifest["cases"]), len(values)
+        result[key] = {"total_cases": total, "known_cases": known, "unknown_cases": total - known,
+                       "sum_tokens": sum(values) if known else None,
+                       "mean_tokens": sum(values) / known if known else None}
+    return result
+
+
+def render_token_statistics(statistics):
+    usage = statistics.get("token_usage", {})
+    content = ""
+    for key, label in (("cumulative", "平均累计总 Token"), ("context", "平均 Context 占用")):
+        item = usage.get(key, {})
+        value = token_text(item.get("mean_tokens"), key == "context").removesuffix(" Token")
+        content += ('<div class="stat"><span>' + label + '</span><strong>' + esc(value) +
+                    '</strong><small>覆盖' + str(item.get("known_cases", 0)) + '/' +
+                    str(statistics["total"]) + '例</small></div>')
+    return '<div class="stats token-stats" aria-label="Token 概况">' + content + '</div>'
+
+
 def case_slots(manifest, report):
     status, reasons = assess(manifest, report)
     ident = (paragraph("固定被测版本：" + (manifest["target"]["version"] or "未知") + "；内部标识保留在私有JSON。") if current(manifest) else
@@ -639,7 +733,8 @@ def case_slots(manifest, report):
     return dict(TITLE=esc(report["title"]), KEY=esc(report["case_key"]), SUMMARY=paragraph(report["summary"]),
                 IDENTITY=ident, CONTEXT=context, CHECKS=checks, CALL_REVIEW=render_call_review(manifest, report),
                 DIMENSIONS=render_dimensions(manifest, report), TIMELINE=timeline, STRUGGLES=struggles,
-                ADVICE=advisory, METRICS=metrics, LIMITATIONS=coverage + listing(report["limitations"]))
+                ADVICE=advisory, TOKEN_USAGE=render_token_usage(report), METRICS=metrics,
+                LIMITATIONS=coverage + listing(report["limitations"]))
 
 
 def render_case(manifest, report):
@@ -730,6 +825,7 @@ def audit_statistics(manifest, reports, missing_pages=()):
     if current(manifest):
         result["audit_spec_sha256"] = manifest["audit_spec_sha256"]
         result["dimensions"] = dimension_statistics(manifest, reports)
+        result["token_usage"] = token_usage_statistics(manifest, reports)
         result["metric_definitions"]["design_adherence"] = "checks 中 pass 条数 / 可判定 checks 条数（pass＋fail）；unknown 不计通过率分母，全部检查仍保留"
         result["metric_definitions"]["tool_adherence"] = "正确调用数 / 可判定调用数（pass＋fail）；仅 Agent 入参错误被工具拒绝算错，非入参错误算正确，unknown 不计通过率分母，全部已知调用仍保留"
         result["metric_definitions"]["case_axes.design"] = "设计判定通过案例数 / 可判定案例数（pass＋fail）；unknown 不计通过率分母，全部选定案例仍保留"
@@ -905,7 +1001,7 @@ def render_case_tab(manifest, reports):
             body = '<p><a href="cases/' + esc(case["case_key"]) + '.html">打开独立详情</a></p>' + render_template("case-body.html", slots)
         else:
             status = "insufficient"
-            body = paragraph("缺少本例独立报告；案例仍保留在样本分母中。") + '<a href="cases/' + esc(case["case_key"]) + '.html">打开证据不足占位页</a>'
+            body = paragraph("缺少本例独立报告；案例仍保留在样本分母中。") + render_token_usage({}) + '<a href="cases/' + esc(case["case_key"]) + '.html">打开证据不足占位页</a>'
         content += ('<details id="case-panel-' + str(case["ordinal"]) + '" class="case-detail"><summary>' +
                     esc(str(case["ordinal"]) + " · " + case["title"]) + '<span class="status">' +
                     esc(classification_labels(manifest)[status]) + '</span></summary>' + body + '</details>')
@@ -935,7 +1031,7 @@ def render_summary(manifest, reports, synthesis, missing_pages, statistics=None)
             examples.append('<li>' + link + paragraph(example["description"]) + '</li>')
         issues.append('<article><h3>' + esc(issue["priority"] + " · " + issue["title"]) + '</h3>' + paragraph("层级：" + issue["layer"]) + paragraph("问题：" + issue["problem"]) + '<p>具体 case（涉及 ' + str(len(examples)) + ' 个 case）：</p><ul>' + "".join(examples) + '</ul></article>')
     return page("summary.html", dict(TITLE=esc(manifest["title"]), TASK_LINK=task, META=meta,
-                                     CASE_STATS=render_case_statistics(statistics), STATS=stats,
+                                     CASE_STATS=render_case_statistics(statistics), TOKEN_STATS=render_token_statistics(statistics), STATS=stats,
                                      ISSUES="".join(issues) or paragraph("未发现本次范围内的问题"),
                                      CASES=render_case_tab(manifest, reports)))
 
@@ -1227,6 +1323,18 @@ def demo_data(version=4):
             manifest["cases"].append(case)
             report = copy.deepcopy(base)
             report.update(case_key=key, title=case["title"])
+            report["token_usage"] = empty_token_usage("匿名合成示例缺少 Token 用量证据")
+            if key != "insufficient":
+                report["token_usage"] = {
+                    "cumulative": {"status": "measured", "total_tokens": ordinal * 12000,
+                                   "prompt_tokens": ordinal * 10000, "completion_tokens": ordinal * 2000,
+                                   "reason": "匿名固定示例：主 Agent 所有 step 的 input + output", "evidence_refs": ["e-tokens"]},
+                    "context": {"status": "estimated", "tokens": ordinal * 3000, "method": "local_tokenizer",
+                                "model": "synthetic-model", "tokenizer": "synthetic-tokenizer",
+                                "reason": "匿名固定示例：最后一步输入 + 最终输出", "evidence_refs": ["e-tokens"]},
+                }
+                report["evidence_index"].append({"id": "e-tokens", "source": "synthetic-token-usage", "locator": "匿名合成计数",
+                                                 "excerpt": "合成输入 " + str(ordinal * 10000) + "；合成输出 " + str(ordinal * 2000) + "；合成 Context 估算 " + str(ordinal * 3000)})
             reports[key] = report
         failed = reports["fail"]
         failed["tool_usage_review"]["calls"][0].update(outcome="input_rejected", status="fail", reason="Agent 入参类型错误，被 Tool 校验拒绝；修正不覆盖原失败。")
@@ -1464,10 +1572,14 @@ def demo_command(args):
             packet_dir = out / "evidence" / key
             packet_dir.mkdir(parents=True)
             source = packet_dir / "response.json"
-            source.write_text(json.dumps({"synthetic": True, "calls": report["tool_usage_review"]["calls"]}, ensure_ascii=False), encoding="utf-8")
+            source.write_text(json.dumps({"synthetic": True, "calls": report["tool_usage_review"]["calls"],
+                                          "token_usage": report["token_usage"]}, ensure_ascii=False), encoding="utf-8")
             report["audit_spec_sha256"] = manifest["audit_spec_sha256"]
             report["packet_index"] = str(packet_dir / "index.json")
             report["evidence_index"] = [{"id": "e-result", "source": "synthetic", "locator": "", "excerpt": "匿名合成调用结果"}]
+            if report["token_usage"]["cumulative"]["status"] == "measured":
+                report["evidence_index"].append({"id": "e-tokens", "source": "synthetic", "locator": "/token_usage",
+                                                 "excerpt": "匿名固定 Token 用量，仅演示，不代表真实评测"})
             calls = [{"message_id": c["message_id"], "tool_call_id": c["tool_call_id"], "missing_fields": []} for c in report["tool_usage_review"]["calls"]]
             save(packet_dir / "tool-calls.json", json.dumps(calls, ensure_ascii=False))
             save(packet_dir / "index.json", json.dumps({"files": {"tool_calls": "tool-calls.json"}, "history_complete": report["tool_usage_review"]["inventory_complete"],
