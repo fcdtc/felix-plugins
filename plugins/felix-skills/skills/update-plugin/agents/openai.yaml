@@ -1,0 +1,5 @@
+interface:
+  display_name: "Update Plugin"
+  short_description: "补齐 Skill 变更后的插件注册、双平台配置和版本，并运行本地校验"
+policy:
+  allow_implicit_invocation: false

@@ -1,0 +1,5 @@
+interface:
+  display_name: "In Your Own Words"
+  short_description: "用自己的话复述用户的目标和他们想解决的问题"
+policy:
+  allow_implicit_invocation: false

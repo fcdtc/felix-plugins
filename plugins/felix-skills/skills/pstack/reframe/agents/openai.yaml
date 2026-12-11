@@ -1,0 +1,5 @@
+interface:
+  display_name: "Reframe"
+  short_description: "用专业术语和跨领域类比重述需求，并核验引用来源"
+policy:
+  allow_implicit_invocation: false

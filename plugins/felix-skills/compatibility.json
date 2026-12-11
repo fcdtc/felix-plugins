@@ -26,6 +26,7 @@
     "implement-continue": {"support": "claude-and-codex", "requires": ["tdd", "code-review"]},
     "implement-spec": {"support": "claude-and-codex"},
     "improve-codebase-architecture": {"support": "claude-and-codex"},
+    "in-your-own-words": {"support": "claude-and-codex"},
     "mia-design": {
       "support": "claude-and-codex",
       "requires": ["writing-for-agents"],
@@ -62,6 +63,7 @@
     "prototype": {"support": "claude-and-codex"},
     "recall": {"support": "claude-and-codex", "requires": ["why"]},
     "refer-to": {"support": "claude-and-codex", "requires": ["how", "unslop"]},
+    "reframe": {"support": "claude-and-codex"},
     "research": {"support": "claude-and-codex"},
     "retro": {"support": "claude-and-codex"},
     "setup-matt-pocock-skills": {"support": "claude-and-codex"},
@@ -95,6 +97,13 @@
       "support": "claude-and-codex",
       "environment_requirements": [
         "可选措辞检查脚本需要 Python 3.9 或更新版本，仅使用标准库；人工改稿不依赖 Python，脚本不联网、不调用模型、不修改文稿"
+      ]
+    },
+    "update-plugin": {
+      "support": "claude-and-codex",
+      "environment_requirements": [
+        "Git、Python 3.9 或更新版本，以及 felix-plugins 源码仓库和目标配置的写权限；仅修改源码，不修改插件安装缓存",
+        "Claude CLI 仅用于可选的插件 manifest 校验；缺少时报告跳过，不自动安装或重载客户端"
       ]
     },
     "video-summary": {

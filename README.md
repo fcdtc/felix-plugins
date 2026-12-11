@@ -197,6 +197,25 @@ python3 -I -B plugins/felix-skills/skills/mia-eval/scripts/render_report.py demo
 python3 -I -B -m unittest discover -s plugins/felix-skills/tests -p 'test_mia_eval_*.py'
 ```
 
+## 更新插件注册
+
+新增 Skill 后，手动调用 `update-plugin`，补齐插件注册、Codex 展示与调用策略、兼容清单及版本，并运行本地校验；也支持已有 Skill 的更新、改名和删除。
+
+```text
+/felix-skills:update-plugin
+/felix-skills:update-plugin in-your-own-words reframe
+```
+
+未指定目标时检查工作区全部尚未提交的 Skill 变更；指定名称或路径时仅处理目标及受影响配置。已有发现路径覆盖目标时不重复注册，无实际变化时不递增版本。Codex 从技能列表显式调用 `update-plugin`，使用相同要求。
+
+仅维护源码仓库，不修改插件安装缓存，不自动安装、重载、提交或发布。校验失败、工具缺失与目录提交警告分别报告。
+
+入口：[update-plugin](plugins/felix-skills/skills/update-plugin/SKILL.md)。双平台发现与仅用户触发契约的回归测试：
+
+```bash
+python3 -I -B -m unittest discover -s plugins/felix-skills/tests -p 'test_update_plugin_contract.py'
+```
+
 ## 双平台 manifest
 
 插件根同时维护两份原生 manifest：

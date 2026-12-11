@@ -1,6 +1,6 @@
 {
 	"name": "felix-skills",
 	"description": "felix 的个人技能包（Codex 插件分发）",
-	"version": "0.1.50",
+	"version": "0.1.52",
 	"skills": "./skills/"
 }
