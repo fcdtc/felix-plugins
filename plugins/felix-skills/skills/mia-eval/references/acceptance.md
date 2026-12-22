@@ -16,6 +16,8 @@ git -C <REPO_ROOT> diff --check
 
 修改技能后核对Claude/Codex注册、sidecar和compatibility；顶层发现已覆盖则保持plugin配置，不添加重复注册。所有回归只用匿名合成数据，不提交真实证据、身份、签名URL或思考。
 
+横评用两份匿名单评目录验证[横评流程](comparison.md)。交换案例顺序、改变维度 ID 和模拟缺失值后，核对配对分母、差值方向、六组分隔与源文件只读。
+
 ## 规范与数据契约
 
 | 场景 | 验收要求 |

@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>$title</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6f7;color:#172d3c;font:15px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+main,nav>div{width:min(1152px,94%);margin:auto}
+nav{position:sticky;top:0;background:#102b39;color:white;z-index:3}
+nav>div{display:flex;align-items:center;gap:26px;overflow:auto;white-space:nowrap;height:54px}
+nav b{margin-right:auto;letter-spacing:2px}
+nav a{color:#e4ebed;font-size:14px}
+a,button,summary{color:#036c72;text-decoration:none;cursor:pointer}
+button{font:inherit;font-weight:600;background:none;border:none;padding:2px 5px}
+button:hover,a:hover,summary:hover{text-decoration:underline}
+header{padding:40px 0 12px}
+h1,h2,h3,p{margin:0 0 12px}
+h1{font-size:clamp(27px,4vw,44px);letter-spacing:-1px}
+h2{font-size:24px;display:inline}
+small{color:#087468;font-weight:700;letter-spacing:1.4px;margin-right:14px}
+p{color:#506370;max-width:92ch}
+section{background:white;border:1px solid #dce4e7;border-radius:14px;padding:26px;margin-bottom:20px;scroll-margin-top:68px}
+section>p{margin-top:8px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.pair>div:first-child h3,td:nth-child(2) b{color:#007869}
+.pair>div+div h3,td:nth-child(3) b{color:#4956aa}
+.pair>div{min-width:0;overflow-wrap:anywhere;background:#f6f8fa;padding:16px;border-radius:10px}
+.pair>div:first-child{background:#f1f8f6}
+.scroll{overflow:auto;margin:14px 0}
+table{border-collapse:collapse;width:100%;font-size:14px;white-space:nowrap}
+td,th{padding:10px 11px;text-align:right;border-bottom:1px solid #e7ecef}
+th{background:#f1f4f6;color:#526270;font-size:13px}
+td:first-child,th:first-child{text-align:left;position:sticky;left:0;background:white}
+th:first-child{background:#f1f4f6}
+tr:hover td{background:#f3f9f8}
+i{display:block;height:5px;background:#e8edef;border-radius:4px;min-width:112px}
+u{display:block;height:100%;background:#098778;border-radius:4px}
+td:nth-child(3) u{background:#6272c5}
+em{font-style:normal;color:#647580;font-size:12px}
+details{border-top:1px solid #dce4e7;padding:10px 0}
+summary{font-weight:600}
+summary+p,details .pair{margin-top:12px}
+dialog{border:none;border-radius:16px;width:min(1000px,96%);max-height:90vh;padding:24px;color:inherit}
+dialog::backdrop{background:#102b3988}
+dialog form{position:sticky;top:0;background:white;text-align:right;z-index:4}
+pre{white-space:pre-wrap;font:inherit}
+
+@media(max-width:800px){.pair{grid-template-columns:1fr}
+section,dialog{padding:14px}
+nav>div{gap:16px}
+td:first-child,th:first-child{white-space:normal;min-width:122px;max-width:150px;overflow-wrap:anywhere}
+h2{font-size:20px}
+}
+
+@media print{nav,dialog{display:none}
+.scroll{overflow:visible}
+main{width:100%}
+td,th{font-size:10px;padding:4px}
+section{padding:8px}
+tr{break-inside:avoid}
+body{background:white}
+button{color:inherit}
+}
+
+.bad{color:#c23737}
+.good{color:#08754a}
+ @media(max-width:650px){#quality td,#quality th{padding:7px 4px;font-size:12px}
+#quality i{min-width:64px}
+#quality em{display:block}
+#quality td:first-child,#quality th:first-child{min-width:90px}
+#quality button{text-align:left;padding:0}
+}
+
+#cost table>tbody+tbody>tr:first-child>td{border-top:2px solid #b7c9d0;padding-top:15px}
+#cost table>tbody>tr:last-child>td{padding-bottom:15px}
+
+
+th, td {font-variant-numeric: tabular-nums}
+#quality button {white-space:normal;text-align:left}
+header,th,dialog {overflow-wrap:anywhere}
+</style></head>
+<body>
+<nav><div><b>MIA　/　横评</b><a href="#quality">维度</a><a href="#cost">耗时与用量</a><a href="#source">来源</a></div></nav>
+<main>
+<header><small>模型横评　 /　 $count 对样本</small><h1>$title</h1></header>
+<section id="quality"><small>01</small><h2>维度评测结果</h2>
+$quality
+<details><summary>原报告维度汇总</summary>$raw</details>
+</section>
+<section id="cost"><small>02</small><h2>耗时与 Token 用量</h2>
+$cost
+$extra
+</section>
+<section id="source"><small>03</small><h2>来源</h2><div class="pair">$sources</div></section>
+</main>
+$dialogs
+<script>
+document.querySelectorAll('[data-dialog]').forEach(button => {
+  button.onclick = () => document.getElementById(button.dataset.dialog).showModal()
+})
+</script>
+</body></html>

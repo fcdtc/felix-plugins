@@ -1,11 +1,15 @@
 ---
 name: mia-eval
-description: 对照固定 MIA Agent 或 Workflow 设计审计既有评测，按统一规范逐 case 独立分析，生成中文离线报告。
+description: 审计单个 MIA Agent 或 Workflow 评测任务，或横评两份单评报告，生成中文离线 HTML。
 disable-model-invocation: true
-argument-hint: "评测任务URL [Agent或Workflow固定版本] [关注点或维度标准] [case范围] [输出目录]"
+argument-hint: "单评报告链接A 单评报告链接B | 评测任务URL [Agent或Workflow固定版本] [关注点或维度标准] [case范围] [输出目录]"
 ---
 
-# MIA 评测链路审计
+# MIA 单评与横评
+
+**横评**（含“横屏”）收到两份单评报告链接，按[横评流程](references/comparison.md)生成对比页后结束。明确要求横评但缺链接时只补齐缺项。
+
+**单评** 收到评测任务 URL，或修订一份单评报告，执行下文。
 
 回答：**固定版本要求什么；既有运行实际做了什么；工具调用是否发生入参错误。** 只读已有平台资源与运行，不重新评测、不运行模型、不修改 Agent/Workflow/Skill/Tool、不执行业务写入。工具 Mock 与否不改变可见契约判定；默认不查真实落盘、排程或送达。
 

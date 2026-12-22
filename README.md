@@ -56,6 +56,13 @@ codex plugin add felix-skills@felix
 Codex IDE 扩展不使用 plugin marketplace 时，可以把所需 skill 安装到项目级 `.agents/skills/` 或用户级 `~/.agents/skills/`。
 
 
+## MIA 评测链路审计
+
+手动调用 [mia-eval](plugins/felix-skills/skills/mia-eval/SKILL.md) 时按输入选择模式。
+
+- 单评传一个 MIA 评测任务链接。每例由独立子代理审计，主 Agent 自主调整并发。
+- 横评传两份本地单评报告链接，例如 `file:///path/A/site/index.html` 和 `file:///path/B/site/index.html`。保留两份完整运行目录，即可离线生成 A 对 B 的 HTML 报告。
+
 ## Skill 发现范围
 
 ### 顶层活动 skills
