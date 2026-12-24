@@ -100,6 +100,34 @@ class ScoringInputTest(unittest.TestCase):
         self.assertEqual(result['rows'], 1)
         self.convert('scoring.csv', fail='File exists')
 
+    def test_convert_skips_failed_cases_and_their_export_rows(self):
+        first = self.agent_row(1)
+        first.update(status=3, exec_cycles=[{'exec_cycle':0}, {'exec_cycle':1, 'status':3,
+                    'agent_tool_calls':[{'tool_call_id':'call-1','output':'工具超时'}]}])
+        failed = {'data_id':'2','task_id':'10','session_id':'12','status':'2','data_item':None}
+        last = dict(self.agent_row(3), status=4)
+        self.put('agent-page.json', {'total':3,'records':[first,failed,last]})
+        header = ['任务ID','会话ID','轮次','输出','工具调用结果','整体评价-goodbad']
+        rows = [['10','11',1,'保留输出','','bad'], ['10','12','坏轮次','不应读取','{','']]
+        export = self.make_csv('明细.csv', header, rows)
+        result = self.convert('scoring.csv', '--export', export)
+        self.assertIn('已转换 2 例，跳过 1 个执行失败案例', result)
+        with (self.root/'scoring.csv').open(encoding='utf-8', newline='') as stream:
+            kept = list(csv.DictReader(stream))
+        self.assertEqual([r['case_id'] for r in kept], ['10:1','10:3'])
+        cycle, = json.loads(kept[0]['user_input'])['cycles']
+        self.assertEqual(cycle['output'], '保留输出')
+        self.assertEqual(cycle['tool_calls'][0]['output'], '工具超时')
+        self.assertIn('跳过 1 个执行失败案例', self.convert('without-export.csv'))
+        export = self.make_csv('明细.csv', header, rows + [['10','99',1,'无关会话','','']])
+        self.convert('mismatch.csv','--export',export,fail='CSV 有未匹配轮次')
+        self.assertFalse((self.root/'mismatch.csv').exists())
+
+    def test_convert_all_failed_does_not_write_csv(self):
+        self.put('agent-page.json', {'total':1, 'records':[{'data_id':'1','task_id':'10','status':2}]})
+        self.convert('empty.csv', fail='已跳过 1 个执行失败案例')
+        self.assertFalse((self.root/'empty.csv').exists())
+
     def test_convert_uses_exact_target_name_and_accepts_legacy_mapping(self):
         target = self.graph('evidence_json')
         self.convert('target.csv', '--graph', target)

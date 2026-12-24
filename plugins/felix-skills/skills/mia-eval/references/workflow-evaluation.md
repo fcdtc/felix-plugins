@@ -17,14 +17,14 @@
 
 ## 转换 Alfred 结果
 
-1. 从源任务链接取 task_id，用 `evaluation task get` 回读任务，用 `evaluation task record-list` 拉齐全部页。接口取原始输入和来源标识，结果与调用优先用可见 API 字段，API 缺值时用原任务导出目录的 `评测明细.csv` 补齐。性能明细和旧指标列不进入裁判。两边都有时核对运行标识、输出与调用序列。取不到的原始证据保留缺口。
+1. 从源任务链接取 task_id，用 `evaluation task get` 回读任务，用 `evaluation task record-list` 拉齐全部页。按源记录的案例执行状态筛选：`status=2`（Failed）的案例整例跳过，对应导出明细也不使用；人工差评或个别工具失败不是跳过条件。对保留的案例，接口取原始输入和来源标识，结果与调用优先用可见 API 字段，API 缺值时用原任务导出目录的 `评测明细.csv` 补齐。性能明细和旧指标列不进入裁判。两边都有时核对运行标识、输出与调用序列。取不到的原始证据保留缺口。
 2. 运行 `convert` 生成 UTF-8 CSV。每例一行，只有 `case_id` 和一个字符串证据列。证据列储存完整 JSON，含 `case_id`、`original_input`、`cycles` 和 `source`；不转飞书 Sheet、不拆列。未指定目标图时证据列为 `user_input`；给出目标图时，先回读指定发布版本，把完整 `workflow get` 响应传给 `--graph`，使用核验过的同名入参。缺原始导出时省略 `--export`。示例图片占位符只做序列化转义。
 
    ```bash
    python3 -I -B <SKILL_DIR>/scripts/workflow_eval.py convert --task alfred-task.json --records page*.json --export 评测明细.csv --graph graph.json --out scoring.csv
    ```
 
-3. 转换成功时脚本回读 CSV，逐值比对案例 ID、顺序和 JSON 原文，并检查 MIA 单行 650,000 字节上限；长字段按 CSV 规则读写，不手动拆分。失败退出 2，不交付未通过校验的文件。仅交付 CSV 时，不创建平台数据集；未给目标图时注明尚未核验目标映射。若发现源证据缺口，注明并按授权决定是否补查。
+3. 转换成功时脚本回读 CSV，逐值比对保留案例的 ID、顺序和 JSON 原文，并检查 MIA 单行 650,000 字节上限；长字段按 CSV 规则读写，不手动拆分。交付时报告转换数和跳过的失败数，两者之和须等于源案例总数。没有可转换案例时退出 2，不生成空 CSV。仅交付 CSV 时，不创建平台数据集；未给目标图时注明尚未核验目标映射。若发现源证据缺口，注明并按授权决定是否补查。
 
 ## 批跑与报告
 

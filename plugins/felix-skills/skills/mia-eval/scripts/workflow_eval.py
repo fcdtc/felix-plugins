@@ -127,20 +127,30 @@ def convert(task_file, record_files, export_file, out, graph_file=None):
     require(len(tasks) == 1, "需要唯一 Alfred 任务")
     task_id, task = next(iter(tasks.items()))
     require(int(task["eval_type"]) == 4 and int(task["version"]) > 0, "需要固定版本的 Alfred Agent 任务")
+    records = records_from(record_files)
+    require(all(str(row["task_id"]) == task_id for row in records), "记录属于其他任务")
+    # MIA 的案例执行状态 2 为 Failed，不是人工差评或个别工具失败。
+    failed = [row for row in records if str(row.get("status")) == "2"]
+    eligible = [row for row in records if str(row.get("status")) != "2"]
+    require(eligible, f"没有可转换案例（已跳过 {len(failed)} 个执行失败案例），未生成 CSV")
+    failed_sessions = {str(row["session_id"]) for row in failed if row.get("session_id")}
     exports = {}
     if export_file:
+        require(failed_sessions.isdisjoint(str(row["session_id"]) for row in eligible),
+                "失败与保留案例共享会话 ID，无法安全关联 CSV")
         with Path(export_file).open(encoding="utf-8-sig", newline="") as stream:
             for row in csv.DictReader(stream):
                 require(row["任务ID"] == task_id, "CSV 任务与 API 任务不一致")
+                if row["会话ID"] in failed_sessions:
+                    continue
                 key = (row["会话ID"], int(row["轮次"]))
                 require(key not in exports, "CSV 会话与轮次重复")
                 exports[key] = row
     result = []
-    for row in records_from(record_files):
+    for row in eligible:
         data_id = str(row["data_id"])
         session = str(row["session_id"])
-        require(str(row["task_id"]) == task_id and str(row["data_item"]["item_id"]) == data_id,
-                "记录与任务或数据 ID 不一致")
+        require(str(row["data_item"]["item_id"]) == data_id, "记录与数据 ID 不一致")
         original = json.loads(row["data_item"]["data"])
         require(original, f"{data_id} 缺原始输入")
         cycles = []
@@ -175,7 +185,8 @@ def convert(task_file, record_files, export_file, out, graph_file=None):
         item = {"case_id": case_id, name: wire}
         require(len(dump(item).encode("utf-8")) <= ROW_LIMIT, f"{case_id} 超过 MIA 单行数据限制")
         result.append(item)
-    require(result and not exports, "CSV 有未匹配轮次或任务为空")
+    require(not exports, "CSV 有未匹配轮次")
+    require(len(result) + len(failed) == len(records), "转换案例与跳过案例数无法对账")
     out.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with open(out, "x", encoding="utf-8", newline="", opener=private_file) as stream:
         writer = csv.DictWriter(stream, fieldnames=["case_id", name])
@@ -183,7 +194,7 @@ def convert(task_file, record_files, export_file, out, graph_file=None):
         writer.writerows(result)
     column, readback = read_scoring_csv(out, name)
     require(column == name and readback == result, "写后回读与转换结果不一致；不要交付此 CSV")
-    return len(result)
+    return len(result), len(failed)
 
 
 def dimensions(path):
@@ -411,7 +422,9 @@ def main():
         if args.mode == "build":
             total = build(args.graph, args.rubric, args.design, args.model, args.out)
         elif args.mode == "convert":
-            total = convert(args.task, args.records, args.export, args.out, args.graph)
+            total, skipped = convert(args.task, args.records, args.export, args.out, args.graph)
+            print(f"已转换 {total} 例，跳过 {skipped} 个执行失败案例 · {args.out.absolute()}")
+            return
         elif args.mode == "preflight":
             print(dump(preflight(args.graph, args.csv)))
             return
