@@ -8,6 +8,7 @@ import os
 import re
 import statistics
 from html import escape
+from collections import Counter
 from pathlib import Path
 from string import Template
 from urllib.parse import parse_qs, quote, unquote, urlsplit
@@ -44,7 +45,7 @@ def local_path(url):
     u = urlsplit(url)
     require(u.scheme in ("", "file") and u.netloc in ("", "localhost"), "请提供本地单评目录的 index.html 路径或 file:// 链接")
     path = Path(unquote(u.path) if u.scheme else url).expanduser().resolve(strict=True)
-    require(path.name == "index.html" and path.is_file(), "需要单评 index.html")
+    require(path.is_file() and path.suffix == ".html", "需要本地单评 HTML")
     return path
 
 
@@ -144,6 +145,44 @@ class Report:
                 f'<a href="{href}">本地原报告 ↗</a></div>')
 
 
+class WorkflowReport:
+    def __init__(self, url, label):
+        self.path = local_path(url)
+        data = load(self.path.with_suffix(".workflow.json"))
+        require(data["schema"] == 1 and hashlib.sha256(self.path.read_bytes()).hexdigest() == data["html_sha256"],
+                "Workflow 单评 HTML 与统计文件不一致")
+        self.label = escape(label or data["label"])
+        self.task_url = data["task_url"]
+        self.inputs, self.metrics, self.dimensions = {}, {}, {}
+        cases = data["cases"]
+        for row in cases:
+            key = row["case_id"]
+            data_id = row["source"]["data_id"]
+            require(data_id not in self.inputs, "Workflow 单评的数据 ID 重复")
+            self.inputs[data_id] = (signature(row["original_input"]), key)
+            self.metrics[key] = row["metrics"]
+        for d in data["dimensions"]:
+            rows = [dict(row["ratings"][d["id"].upper()], case_key=row["case_id"]) for row in cases]
+            counts = Counter(r["status"] for r in rows)
+            self.dimensions[d["name"]] = dict(d, cases=rows, by_key=unique(rows, "case_key"),
+                                               counts=dict(unknown=counts["unknown"], not_applicable=counts["not_applicable"]),
+                                               evaluated=counts["measured"]+counts["pass"]+counts["fail"])
+        self.stats = {}
+        self.checks = []
+
+    def source(self, out):
+        url = urlsplit(self.task_url)
+        task = (f'<a href="{escape(self.task_url)}">MIA 评分任务</a>　'
+                if url.scheme == "https" and url.netloc == "mia-ai.bytedance.net" else "")
+        local = escape(quote(os.path.relpath(self.path, out.parent)))
+        return f'<div><h3>{self.label}</h3>{task}<a href="{local}">本地原报告 ↗</a></div>'
+
+
+def report_for(url, label):
+    path = local_path(url)
+    return (WorkflowReport if path.with_suffix(".workflow.json").is_file() else Report)(url, label)
+
+
 def match(left, right):
     require(not left.path.samefile(right.path), "请提供两份不同的单评报告")
     require(left.label != right.label, "同名任务请用 --labels 指定两个不同名称")
@@ -213,6 +252,8 @@ def quality(reports, pairs, headings):
                        f'<h2>{escape(name)}</h2><pre>{standard}</pre></dialog>')
 
     for key, (name, standard) in BASE.items():
+        if not all(key in report.stats for report in reports):
+            continue
         results = []
         for report in reports:
             item = report.stats[key]
@@ -331,7 +372,7 @@ def costs(reports, pairs, headings):
 
 
 def generate(urls, out, labels=(None, None)):
-    reports = [Report(url, label) for url, label in zip(urls, labels)]
+    reports = [report_for(url, label) for url, label in zip(urls, labels)]
     pairs = match(*reports)
     headings = [r.label for r in reports]
     page = Template(TEMPLATE.read_text(encoding="utf-8")).substitute(

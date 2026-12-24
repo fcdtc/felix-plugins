@@ -15,33 +15,15 @@ def document(relative):
 
 
 class DispatchContractTests(unittest.TestCase):
-    def test_entrypoint_uses_new_worker_all_dimensions_and_autonomous_concurrency(self):
+    def test_active_entrypoint_uses_workflow_only(self):
         text = document("SKILL.md")
-        for concept in ("全新 subagent", "全部内置与自定义维度", "返修复用原 worker", "效率优先", "自主调整并发", "滚动填槽"):
-            with self.subTest(concept=concept):
-                self.assertIn(concept, text)
-        self.assertNotIn("并发数", re.search(r"argument-hint: (.*)", text).group(1))
-
-    def test_no_default_three_or_user_concurrency_prompt_in_active_docs(self):
-        paths = ("SKILL.md", "references/dispatch.md", "references/audit-rubric.md", "references/check-statistics.md")
-        for relative in paths:
-            with self.subTest(document=relative):
-                self.assertIsNone(re.search(r"默认并发\s*3|最多并发\s*3|用户指定.*正整数 N", document(relative)))
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8").split("## MIA 评测链路审计", 1)[1].split("## 双平台 manifest", 1)[0]
-        self.assertNotIn("并发=3", readme)
-        self.assertIn("主 Agent 自主调整并发", readme)
-
-    def test_support_and_sidecar_match_agent_and_workflow_scope(self):
-        compatibility = json.loads((PLUGIN_ROOT / "compatibility.json").read_text(encoding="utf-8"))
-        support = compatibility["skills"]["mia-eval"]
-        requirements = "\n".join(support["environment_requirements"])
-        for concept in ("Agent", "Workflow", "全新子代理", "全部维度", "自主调整并发", "实际容量", "滚动填槽", "audit_spec", "v4"):
-            with self.subTest(concept=concept):
-                self.assertIn(concept, requirements)
-        self.assertNotIn("grilling", support.get("requires", []))
-        sidecar = document("agents/openai.yaml")
-        self.assertIn("allow_implicit_invocation: false", sidecar)
-        self.assertIn("Workflow", sidecar)
+        for concept in ("创建评测 Workflow", "转换数据集", "单评", "横评", "workflow-evaluation.md"):
+            self.assertIn(concept, text)
+        for retired in ("subagent", "滚动填槽", "dispatch.md"):
+            self.assertNotIn(retired, text)
+        support = json.loads((PLUGIN_ROOT / "compatibility.json").read_text())["skills"]["mia-eval"]
+        self.assertNotIn("子代理", str(support))
+        self.assertIn("allow_implicit_invocation: false", document("agents/openai.yaml"))
 
     def test_dispatch_keeps_slots_until_actual_host_completion_and_limits_repair(self):
         text = document("references/dispatch.md")
@@ -91,8 +73,6 @@ class DispatchContractTests(unittest.TestCase):
         for concept in ("design_adherence_stats", "tool_adherence_stats", "statistics_schema_version=4", "统计 v3 保留原口径", "统计 v2", "evaluated", "pass＋fail", "不计通过率分母", "不伪造真实 checks 数", "占位", "全部选定 case", "unknown", "not_applicable", "不混设计", "权重总分", "pass/fail/insufficient", "不从检查推算调用"):
             with self.subTest(concept=concept):
                 self.assertIn(concept, text)
-        self.assertIn("check-statistics.md", document("SKILL.md"))
-        self.assertIn("tool-call-scoring.md", document("SKILL.md"))
         self.assertIn("旧页与冻结快照保持原样", document("references/revisions.md"))
         self.assertNotIn("completion_gate", text)
         self.assertNotIn("smooth_rate", text)
@@ -102,7 +82,6 @@ class DispatchContractTests(unittest.TestCase):
         for concept in ("### 素材忠实性", "多个", "自然语言", "本地文件", "不用写 JSON", "必要时一次集中确认", "不开跑 case", "完整设计", "Agent/System/User/Skill/Tool", "节点、边、映射", "schema_version=1", "design_sources", "{id, standard}", "{id, name, standard, applicability, kind, scale}", "{min, max}", "scale=null", "measured", "无法确认适用", "unknown", "not_applicable", "不改变内置", "不擅自二值化"):
             with self.subTest(concept=concept):
                 self.assertIn(concept, text)
-        self.assertIn("不强行每轮提问", document("SKILL.md"))
 
     def test_freeze_input_citations_and_workflow_readonly_are_explicit(self):
         dispatch = document("references/dispatch.md")

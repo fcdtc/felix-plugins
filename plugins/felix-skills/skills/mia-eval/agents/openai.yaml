@@ -1,5 +1,5 @@
 interface:
-  display_name: "MIA 维度生成、单评与横评"
-  short_description: "按 Agent 或 Workflow 设计和关注点生成量表，支持单评与配对横评"
+  display_name: "MIA Workflow 评测"
+  short_description: "根据 Agent 或 Workflow 设计生成量表，创建并行评分图，转换案例并生成单评或横评"
 policy:
   allow_implicit_invocation: false

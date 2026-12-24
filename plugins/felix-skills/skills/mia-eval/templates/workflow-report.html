@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'">
+<title>$title</title><style>
+*{box-sizing:border-box}body{background:#f4f6fa;color:#162f42;font:15px/1.65 system-ui;margin:0}main{margin:32px auto;width:min(94%,1050px)}a{color:#006e6b}section,details{background:white;border-radius:10px;border:1px solid #dce4ea;padding:16px;margin:14px 0}h2{margin:0 0 10px;font-size:20px}table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #e6edf3;padding:8px;text-align:left}th{background:#edf4f7}summary{cursor:pointer;font-weight:600}.object{padding-left:18px;color:#425d6e}
+nav{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0}button{font:inherit;cursor:pointer;border:1px solid #b9cbd4;border-radius:7px;background:white;color:#162f42;padding:6px 14px}button[aria-selected="true"]{background:#143b52;color:white}article{background:white;border:1px solid #dce4ea;border-radius:10px;padding:10px 16px;margin:12px 0}h3{font-size:16px;margin:12px 0 4px}dialog{width:min(94%,780px);max-height:85vh;border:1px solid #dce4ea;border-radius:10px;color:inherit}dialog::backdrop{background:#142f4266}dialog form{text-align:right}
+</style></head><body><main><header><h1>$title</h1><p>$identity · $count 例</p>$links</header>
+<nav role="tablist" aria-label="报告章节">
+<button id="overview-tab" type="button" role="tab" aria-controls="overview" aria-selected="true">综合表现</button>
+<button id="issues-tab" type="button" role="tab" aria-controls="issues" aria-selected="false">问题汇总</button>
+<button id="cases-tab" type="button" role="tab" aria-controls="cases" aria-selected="false">案例列表</button>
+</nav>
+<div id="overview" role="tabpanel" aria-labelledby="overview-tab">$overview</div>
+<div id="issues" role="tabpanel" aria-labelledby="issues-tab" hidden>$issues</div>
+<div id="cases" role="tabpanel" aria-labelledby="cases-tab" hidden>$cases</div>
+$detail
+</main><script>
+const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+function activate(tab, focus = false) {
+  for (const button of tabs) {
+    const selected = button === tab;
+    button.setAttribute('aria-selected', selected);
+    button.tabIndex = selected ? 0 : -1;
+    document.getElementById(button.getAttribute('aria-controls')).hidden = !selected;
+  }
+  if (focus) tab.focus();
+}
+for (const [index, tab] of tabs.entries()) {
+  tab.addEventListener('click', () => activate(tab));
+  tab.addEventListener('keydown', event => {
+    const target = {ArrowRight: (index + 1) % tabs.length, ArrowLeft: (index + tabs.length - 1) % tabs.length,
+      Home: 0, End: tabs.length - 1}[event.key];
+    if (target === undefined) return;
+    event.preventDefault();
+    activate(tabs[target], true);
+  });
+}
+function revealCase() {
+  const target = document.getElementById(location.hash.slice(1));
+  if (!target || !target.matches('#cases details')) return;
+  document.querySelector('dialog[open]')?.close();
+  activate(tabs[2]);
+  target.open = true;
+  target.scrollIntoView({block: 'start'});
+}
+for (const anchor of document.querySelectorAll('[data-dimension]')) {
+  anchor.addEventListener('click', event => {
+    event.preventDefault();
+    document.getElementById(anchor.dataset.dimension).showModal();
+  });
+}
+for (const anchor of document.querySelectorAll('a[href^="#case-"]')) {
+  anchor.addEventListener('click', event => {
+    event.preventDefault();
+    history.replaceState(null, '', anchor.hash);
+    revealCase();
+  });
+}
+activate(tabs[0]);
+revealCase();
+</script></body></html>

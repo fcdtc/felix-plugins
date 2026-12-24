@@ -57,4 +57,4 @@
 python3 -I -B "<SKILL_DIR>/scripts/author_dimensions.py" "<临时材料.json>" --out "<输出.md>"
 ```
 
-脚本使用[固定模板](../templates/dimensions.md)，自动编号、生成概览、填入统一规则，并用单评的[分组编译器](grouped-dimensions.md)回读。报错先修临时材料。核对输出的组数、指标数和每项分档，确认没有示例标识、私密记录或凭据，交付文档链接。仅用户同时要求单评时，才继续单评流程并将该文档作为 scope。
+脚本使用[固定模板](../templates/dimensions.md)，自动编号、生成概览、填入统一规则，并用单评的[分组编译器](grouped-dimensions.md)回读。报错先修临时材料。核对输出的组数、指标数和每项分档，确认没有示例标识、私密记录或凭据，交付文档链接。用户同时要求评测时，将文档交给 [Workflow 评测链路](workflow-evaluation.md)。
