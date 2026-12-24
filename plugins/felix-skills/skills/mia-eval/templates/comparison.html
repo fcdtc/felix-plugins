@@ -80,6 +80,9 @@ button{color:inherit}
 th, td {font-variant-numeric: tabular-nums}
 #quality button {white-space:normal;text-align:left}
 header,th,dialog {overflow-wrap:anywhere}
+#quality .group th{background:#e5f1ef;color:#10534e;text-align:left;padding:10px 12px}
+#quality details td{white-space:normal;min-width:160px}
+#quality dialog{white-space:normal}
 </style></head>
 <body>
 <nav><div><b>MIA　/　横评</b><a href="#quality">维度</a><a href="#cost">耗时与用量</a><a href="#source">来源</a></div></nav>
@@ -87,7 +90,7 @@ header,th,dialog {overflow-wrap:anywhere}
 <header><small>模型横评　 /　 $count 对样本</small><h1>$title</h1></header>
 <section id="quality"><small>01</small><h2>维度评测结果</h2>
 $quality
-<details><summary>原报告维度汇总</summary>$raw</details>
+<details><summary>原报告维度汇总与覆盖率</summary>$raw</details>
 </section>
 <section id="cost"><small>02</small><h2>耗时与 Token 用量</h2>
 $cost

@@ -2,6 +2,10 @@
 
 ## 用户输入
 
+用户要建立或更新一份可复用的维度文档时走[维度生成流程](author-dimensions.md)。以下流程用于已有评测任务的规范编译。
+
+有一级分组、编号和逐项「口径」时按[分组量表](grouped-dimensions.md)执行。分组定义额外含 group、unit、rules_sha256，逐对象结果额外含 objects。以下为共用基础格式。
+
 用户只需写维度名称与评测标准，可给一个、多个、自然语言关注点或本地文件；不用写 JSON、内部 ID、kind、hash 或调用模板。
 
 ```markdown

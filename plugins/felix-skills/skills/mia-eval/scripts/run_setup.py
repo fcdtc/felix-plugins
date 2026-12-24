@@ -731,7 +731,9 @@ def worker_command(args, api):
               "identity": dict(manifest["target"]), "context": {"input_summary": WAITING, "output_summary": WAITING, "annotations_summary": WAITING},
               "verdict": {key: "unknown" for key in renderer.verdict_axes(manifest)}, "coverage": {"baseline": "partial", "trace": "partial", "thinking": "partial"},
               "checks": [{"id": c["id"], "requirement": c["standard"], "expected": c["standard"], "observed": WAITING, "status": "unknown", "evidence_refs": []} for c in spec["checks"]],
-              "dimensions": [{"id": d["id"], "status": "unknown", "reason": WAITING, "value": None, "evidence_refs": []} for d in spec["dimensions"]],
+              "dimensions": [{"id": d["id"], "status": "unknown", "reason": WAITING, "value": None, "evidence_refs": [],
+                              **({"objects": []} if d.get("unit") in ("delivery", "artifact", "object") else {})}
+                             for d in spec["dimensions"]],
               "timeline": [], "findings": [], "metrics": {k: None for k in renderer.METRICS}, "token_usage": renderer.empty_token_usage(), "tool_usage_review": {"inventory_complete": False, "calls": calls},
               "limitations": ["未审计：此文件仅为结构骨架，所有结论未知，不得作为已完成报告或直接放入 reports。", "空已知调用不代表真实零调用，全部必要消息和输入仍须独立读取。"],
               "evidence_index": [], "audit_spec_sha256": digest, "packet_index": str(packet)}

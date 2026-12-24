@@ -46,6 +46,15 @@ def spec_module():
     return module
 
 
+@lru_cache(maxsize=1)
+def grouped_module():
+    source = Path(__file__).resolve().with_name("grouped_dimensions.py")
+    spec = importlib.util.spec_from_file_location("mia_eval_grouped", source)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def validate_audit_spec(value):
     module = spec_module()
     try:
@@ -322,7 +331,9 @@ def validate_case(value, manifest):
         unique([d.get("id") for d in value["dimensions"] if isinstance(d, dict)], "dimension id")
         require({d.get("id") for d in value["dimensions"] if isinstance(d, dict)} == set(definitions), "自定义维度缺失或出现未注册维度")
         for result in value["dimensions"]:
-            fields(result, "id status reason value evidence_refs", "dimension")
+            unit = definitions[result["id"]].get("unit")
+            extra = " objects" if unit and unit in grouped_module().DETAIL else ""
+            fields(result, "id status reason value evidence_refs" + extra, "dimension")
             text(result["reason"], "dimension.reason")
             definition = definitions[result["id"]]
             choices = "pass fail unknown not_applicable" if definition["kind"] == "binary" else "measured unknown not_applicable"
@@ -340,6 +351,11 @@ def validate_case(value, manifest):
                 measured = result["value"]
                 require(type(measured) in (int, float) and math.isfinite(measured), "评分必须为有限数值")
                 require(definition["scale"]["min"] <= measured <= definition["scale"]["max"], "评分超出确认量表")
+            if unit:
+                try:
+                    grouped_module().validate_result(definition, result, refs)
+                except ValueError as exc:
+                    raise ContractError(f"{definition['name']}：{exc}") from exc
     for step in value["timeline"]:
         fields(step, "step action result duration_ms evidence_refs", "timeline")
         number(step["step"], "timeline.step", integer=True, nullable=False)
@@ -648,7 +664,23 @@ def render_dimensions(manifest, report):
         definition = definitions[result["id"]]
         value = result["value"]
         measured = "—" if value is None else (ratio(value["numerator"], value["denominator"]) + " (" + str(value["numerator"]) + "/" + str(value["denominator"]) + ")" if definition["kind"] == "ratio" else str(value))
-        rows.append((esc(definition["name"]), esc(definition["standard"]), esc(DIMENSION_STATUS_LABELS[result["status"]]), esc(measured), esc(result["reason"])))
+        label = esc(definition["name"])
+        reason = esc(result["reason"])
+        standard = esc(definition["standard"])
+        if "group" in definition:
+            label = esc(definition["group"]) + "<br>" + label
+            standard = "<details><summary>评分规则</summary>" + esc(definition["applicability"]) + "<br>" + standard + "</details>"
+            if result["status"] == "measured":
+                measured = f"{value:.2f} / 3"
+            objects = result.get("objects", [])
+            scores = [o["value"] for o in objects if o["status"] == "measured"]
+            for n, obj in enumerate(objects, 1):
+                score = obj["value"]
+                tag = grouped_module().LABELS[obj["status"]] if score is None else f"{score} 分"
+                if scores and score == min(scores):
+                    tag += "（最低）"
+                reason += paragraph(f"第 {n} 项 · {tag} · {obj['reason']}")
+        rows.append((label, standard, esc(DIMENSION_STATUS_LABELS[result["status"]]), esc(measured), reason))
     return '<section><h2>自定义评测维度</h2>' + (table(["维度", "评测标准", "判定", "测量值", "依据与缺口"], rows) if rows else paragraph("本轮未添加自定义维度。")) + '</section>'
 
 
@@ -849,6 +881,8 @@ def dimension_statistics(manifest, reports):
                 measured.append(item["value"])
             examples.append({"case_key": case["case_key"], "status": status,
                              "reason": item["reason"] if item else "缺少本例报告", "value": item["value"] if item else None})
+            if item and "objects" in item:
+                examples[-1]["objects"] = item["objects"]
         applicable = len(manifest["cases"]) - counts["not_applicable"]
         evaluated = counts["pass"] + counts["fail"] if definition["kind"] == "binary" else counts["measured"]
         row = dict(definition, total=len(manifest["cases"]), applicable=applicable, evaluated=evaluated,
@@ -863,6 +897,11 @@ def dimension_statistics(manifest, reports):
             row["measurement"] = {"measured": len(measured), "sum": sum(measured),
                                   "mean": sum(measured) / len(measured) if measured else None,
                                   "min": min(measured) if measured else None, "max": max(measured) if measured else None}
+        if "group" in row:
+            row["coverage_rate"] = ratio(evaluated, applicable) if applicable else "—"
+            row["unknown_rate"] = ratio(counts["unknown"], applicable) if applicable else "—"
+            if row["unit"] != "binary":
+                row["object_summary"] = grouped_module().summarize(row)
         result.append(row)
     return result
 
@@ -887,8 +926,33 @@ def render_dimension_summary(statistics, manifest):
         return ""
     cases = {case["case_key"]: case for case in manifest["cases"]}
     rows = ""
+    last_group = None
     for dimension in dimensions:
         counts = dimension["counts"]
+        if "group" in dimension:
+            if last_group != dimension["group"]:
+                last_group = dimension["group"]
+                rows += '<tr class="dimension-group"><th colspan="6">' + esc(last_group) + '</th></tr>'
+            detail = paragraph(grouped_module().coverage(dimension))
+            if dimension["unit"] != "binary":
+                detail += paragraph(grouped_module().detail(dimension))
+            detail += table(["案例", "判定", "得分", "依据与缺口"], [
+                (summary_case_link(cases[c["case_key"]]), esc(DIMENSION_STATUS_LABELS[c["status"]]),
+                 "—" if c["value"] is None else f"{c['value']:.2f}", esc(c["reason"]))
+                for c in dimension["cases"]])
+            n = dimension["evaluated"]
+            value = "—"
+            if n:
+                value = dimension["rate"] if dimension["kind"] == "binary" else f'{dimension["measurement"]["mean"]:.2f} / 3'
+            if dimension["unit"] == "delivery":
+                delivery = dimension["object_summary"]
+                value += f' · 交付 {delivery["completed"]}/{delivery["completed"]+delivery["missed"]}（{delivery["rate"]}）'
+            values = (f'{n}/{dimension["applicable"]} · {dimension["coverage_rate"]}', value,
+                      counts["fail"] if dimension["kind"] == "binary" else "—",
+                      f'{counts["unknown"]} · {dimension["unknown_rate"]}', counts["not_applicable"])
+            rows += metric_detail_row("dimension-" + dimension["id"], dimension["name"], values, detail).replace(
+                'class="metric-row"', 'class="metric-row grouped-row"', 1)
+            continue
         failed = [c for c in dimension["cases"] if c["status"] == "fail"]
         detail = (table(["案例", "判定", "测量值", "依据与缺口"],
                         [(summary_case_link(cases[c["case_key"]]), esc(DIMENSION_STATUS_LABELS[c["status"]]),
@@ -954,6 +1018,9 @@ def render_current_metrics(statistics, manifest, reports, include_case_statistic
     rows += metric_detail_row("tools", label, metric_cells("", tools)[1:] + ("—",), breakdown)
     rows += render_dimension_summary(statistics, manifest)
     denominator_label = "通过 / 可判定" if statistics["statistics_schema_version"] >= 4 else "通过 / 全部"
+    if any("group" in d for d in statistics.get("dimensions", [])):
+        return cards + table_markup(["分项指标", "基础通过 / 可判定 · 分组有效 / 适用", "通过率 / 均分",
+                                     "失败", "未知", "不适用"], rows, ' id="audit-metrics-table"')
     return cards + table_markup(
         ["分项指标", denominator_label, "通过率 / 测量值", "失败", "无法判断", "不适用"], rows, ' id="audit-metrics-table"') + '<p class="metric-note">通过率仅计通过与失败；无法判断和不适用仍保留数量。除工具使用正确率外，指标展开只列失败案例；完整结果见案例列表。业务维度独立统计，不合成总分。</p>'
 
@@ -1279,7 +1346,7 @@ def site_command(args):
             "checked_count": sum(v["checked_count"] for v in verification.values()),
             "unchecked_count": sum(len(v["unchecked"]) for v in verification.values()),
             "unchecked_cases": [key for key, value in verification.items() if value["unchecked"]]}
-    renderer_files = [Path(__file__).resolve()] + sorted(p for p in TEMPLATES.rglob("*") if p.is_file())
+    renderer_files = [Path(__file__).resolve(), Path(__file__).with_name("grouped_dimensions.py")] + sorted(p for p in TEMPLATES.rglob("*") if p.is_file())
     if getattr(args, "audit_spec", None):
         source_files.append(Path(args.audit_spec))
 
@@ -1427,6 +1494,12 @@ def example_for_spec(spec):
         kind = dimension["kind"]
         value = None if kind == "binary" else (dimension["scale"]["min"] if kind == "score" else 0 if kind == "count" else {"numerator": 0, "denominator": 1})
         report["dimensions"].append({"id": dimension["id"], "status": "pass" if kind == "binary" else "measured", "reason": "匿名示例；真实值按已确认标准取证", "value": value, "evidence_refs": ["e-result"]})
+        unit = dimension.get("unit")
+        if unit in ("artifact", "object", "delivery"):
+            report["dimensions"][-1]["objects"] = [
+                dict(key="source-1", type="practice", layer="final" if unit == "artifact" else "decision",
+                     status="completed" if unit == "delivery" else "measured", value=value,
+                     reason="匿名示例", evidence_refs=["e-result"])]
     if spec["target"]["motif_type"] == "workflow":
         manifest["cases"][0]["message_ids"] = []
         call = report["tool_usage_review"]["calls"][0]

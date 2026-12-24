@@ -40,6 +40,7 @@
     "mia-eval": {
       "support": "claude-and-codex",
       "environment_requirements": [
+        "生成维度文档使用 Python 3.9+ 标准库和精确版本设计快照，在线读取设计时需要官方 miacli 与只读权限，无需逐例子代理",
         "横评仅需 Python 3.9+ 标准库和两份本地完整单评目录，以下为单评要求",
         "官方 miacli skill、其已暴露的 pony-mia CLI 与目标 MIA 空间只读权限；Agent 和 Workflow 固定设计及既有运行取证，不运行模型或修改平台",
         "宿主支持每 case 全新子代理且一次评全部维度；效率优先由主 Agent 自主调整并发，在考虑外部占用的实际容量内滚动填槽，原 worker 有限返修，不绕权限或容量；分析消耗模型 tokens",

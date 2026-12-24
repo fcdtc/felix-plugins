@@ -80,7 +80,19 @@ def validate_spec(value):
     require(isinstance(dimensions, list), "dimensions 必须是数组")
     dimension_ids, names = set(), set()
     for dimension in dimensions:
-        fields(dimension, "id name standard applicability kind scale", "dimensions[]")
+        grouped = isinstance(dimension, dict) and "group" in dimension
+        extra = " group unit rules_sha256" if grouped else ""
+        fields(dimension, "id name standard applicability kind scale" + extra, "dimensions[]")
+        if grouped:
+            text(dimension["group"], "dimension.group")
+            require(isinstance(dimension["rules_sha256"], str) and
+                    re.fullmatch("[a-f0-9]{64}", dimension["rules_sha256"]), "分组规则摘要无效")
+            if dimension["unit"] in ("binary", "delivery"):
+                require(dimension["kind"] == "binary", "二元和交付项须使用 binary")
+            else:
+                require(dimension["unit"] in ("artifact", "case", "object") and
+                        dimension["kind"] == "score" and dimension["scale"] == {"min": 0, "max": 3},
+                        "分组评分项须使用 0–3 量表")
         text(dimension["id"], "dimensions[].id")
         require(re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", dimension["id"]) is not None, "dimensions[].id 必须是安全 slug")
         require(dimension["id"] not in dimension_ids and dimension["id"] not in check_ids,

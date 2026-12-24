@@ -1,11 +1,13 @@
 ---
 name: mia-eval
-description: 审计单个 MIA Agent 或 Workflow 评测任务，或横评两份单评报告，生成中文离线 HTML。
+description: 根据 MIA 设计和关注点生成评估维度文档，审计单个评测任务，或横评两份单评报告。
 disable-model-invocation: true
-argument-hint: "单评报告链接A 单评报告链接B | 评测任务URL [Agent或Workflow固定版本] [关注点或维度标准] [case范围] [输出目录]"
+argument-hint: "生成维度 MIA目标 关注点 [输出.md] | 单评报告链接A 单评报告链接B | 评测任务URL [Agent或Workflow固定版本] [关注点或维度标准] [case范围] [输出目录]"
 ---
 
-# MIA 单评与横评
+# MIA 维度生成、单评与横评
+
+**生成维度** 用户要求设计、生成或更新评估维度文档时，按[维度生成流程](references/author-dimensions.md)读取 MIA 目标与关注点，交付 Markdown 后结束。即使输入是评测任务链接，也以用户要求的交付物选模式。
 
 **横评**（含“横屏”）收到两份单评报告链接，按[横评流程](references/comparison.md)生成对比页后结束。明确要求横评但缺链接时只补齐缺项。
 
@@ -25,7 +27,7 @@ argument-hint: "单评报告链接A 单评报告链接B | 评测任务URL [Agent
 
 所有读者可见文字使用简短、连贯的中文。每个问题先写原要求、实际动作与影响，沿用固定设计的业务和工具用词；说明出问题的 Agent、Skill、Tool 或 Workflow 节点，未定位就写无法确认。每例有任务、关键动作、结果或遗漏及详情链接，缺证直说。内部 ID、证据原文、敏感身份与整段思考留在私有 JSON/证据中。
 
-汇总使用三个 Tab：综合表现、问题汇总、案例列表。综合表现保留独立 MIA 链接、默认折叠元信息、分类数量；调用完整性只保留校验、私有统计及案例覆盖限制，不单列展示区块；设计遵循率、工具正确率及独立业务维度在同一指标表连续逐项展示，均可展开；表内不插入维度分区标题或说明行。通过率的分母只计可判定结果（通过＋失败），无法判断、不适用及缺报告仍保留数量和完整详情。除工具使用正确率外，指标展开只列失败案例及其失败检查；没有失败时显示空状态。工具指标保留全部逐工具统计。数值维度保留汇总和完整案例测量，不补造通过线；展开不列无失败判定的测量案例。业务维度展开不重复维度名称或审核标准。identity、design、tool_usage 三项案例占比仅保留在私有统计，不展示。问题 Tab 按 P0/P1/P2 写环节、具体行为和每例经过；Case Tab 按序号展开完整详情，保留检查、维度、逐调用、时间线、覆盖与限制。点击案例链接切到该 Tab 并展开对应案例；独立详情页保留。所有问题仅写原要求、实际动作与影响，不写修改建议或验证办法。案例概况展示平均累计总 Token（主模型全部 step 输入＋输出）和平均 Context 占用量（最后一步输入＋最终输出的本地 tokenizer 估算），各标已知案例覆盖；单例详情展示对应两项。缺值不当零，估算条件及兼容规则见[Token 口径](references/token-usage.md)。
+汇总使用三个 Tab：综合表现、问题汇总、案例列表。综合表现保留独立 MIA 链接、默认折叠元信息、分类数量；调用完整性只保留校验、私有统计及案例覆盖限制，不单列展示区块；设计遵循率、工具正确率及独立业务维度在同一指标表连续逐项展示，均可展开；平铺量表连续展示。带「口径」的分组量表按[分组量表](references/grouped-dimensions.md)编译、逐对象记录并分组展示。通过率的分母只计可判定结果（通过＋失败），无法判断、不适用及缺报告仍保留数量和完整详情。分组维度展开保留覆盖率、分布和逐例依据。其他指标除工具使用正确率外，展开只列失败案例及其失败检查；没有失败时显示空状态。工具指标保留全部逐工具统计。数值维度保留汇总和完整案例测量，不补造通过线；平铺维度展开不列无失败判定的测量案例。业务维度展开不重复维度名称或审核标准。identity、design、tool_usage 三项案例占比仅保留在私有统计，不展示。问题 Tab 按 P0/P1/P2 写环节、具体行为和每例经过；Case Tab 按序号展开完整详情，保留检查、维度、逐调用、时间线、覆盖与限制。点击案例链接切到该 Tab 并展开对应案例；独立详情页保留。所有问题仅写原要求、实际动作与影响，不写修改建议或验证办法。案例概况展示平均累计总 Token（主模型全部 step 输入＋输出）和平均 Context 占用量（最后一步输入＋最终输出的本地 tokenizer 估算），各标已知案例覆盖；单例详情展示对应两项。缺值不当零，估算条件及兼容规则见[Token 口径](references/token-usage.md)。
 
 ## 1. 固定目标与范围
 
@@ -39,7 +41,7 @@ argument-hint: "单评报告链接A 单评报告链接B | 评测任务URL [Agent
 
 加载官方 `miacli` 与目标形态的 subskill，仅使用已暴露 CLI。共享基线只读一次：Agent 完整 System/User、挂载 Skill 正文及 references、Tool 可见 Prompt/Schema；Workflow 固定 Graph 的节点、边、映射、节点可见契约及既有运行 snapshot。取得官方响应后按[准备入口](references/run-setup.md)执行 `prepare_audit.py inventory`，固化案例拆分、固定资源与哈希导航；脚本只处理已取得材料，业务标准和版本冲突仍由主 Agent 判断。保存精确版本原文，当前草稿不替代历史规则。
 
-默认内置检查为 identity、design、tool_usage 三项，具体标准见[审计标准](references/audit-rubric.md)。用户给维度模板、自然语言关注点或文件时，先读[自定义维度](references/dimensions.md)：主 Agent 可据实际完整设计拟定可执行标准，必要时集中确认，确认前不开跑 case；不代用户选择业务边界。没有额外维度或判定歧义时直接采用内置标准，不强行每轮提问。
+默认内置检查为 identity、design、tool_usage 三项，具体标准见[审计标准](references/audit-rubric.md)。用户给维度模板、自然语言关注点或文件时，先读[自定义维度](references/dimensions.md)；含编号和口径行时先用[分组量表编译器](references/grouped-dimensions.md)解析：主 Agent 可据实际完整设计拟定可执行标准，必要时集中确认，确认前不开跑 case；不代用户选择业务边界。没有额外维度或判定歧义时直接采用内置标准，不强行每轮提问。
 
 将完整内部规范编译为 audit_spec，校验字段与注册项后，按[目录与分工](references/dispatch.md)用 `freeze --audit-spec` 冻结技能、用户原文、设计来源及规范。规范路径和 hash 显式传给每个 worker；audit-brief/design-summary 仅辅助阅读。冻结后执行 `prepare_audit.py init-run`，按显式选定清单与证据映射生成 manifest、brief、packet 和来源导航，不手写重复组装脚本。新 manifest/report 使用 schema_version=4，历史 v1–3 保持原号和原口径。
 

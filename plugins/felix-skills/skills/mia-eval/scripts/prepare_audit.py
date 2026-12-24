@@ -554,7 +554,7 @@ def report_contract(renderer, source, audit_spec=None):
             "新增主动事项依据实际独立目的、额外内容和生成/push 参数；任务介绍、原交付说明及通知规则允许的有据关怀按原通知职责判断，思考标签不是新增或发送证据。",
             "设计明确要求的查询、安排评估、生产及通知阶段逐项归 design；必要分页仍可续且无同范围完整替代时，design 引用未续页证据，不推测隐藏页具体遗漏。schema4 禁止 completion_gate/smoothness 固定检查。",
             "audit_spec_sha256 必须与冻结规范 canonical hash 一致；checks 必须逐项覆盖 registered_checks，不能新增/漏项或另编标准。",
-            "dimensions 结果固定 id/status/reason/value/evidence_refs，仅覆盖规范注册维度；名称、标准、适用范围及 score 量尺来自统一规范，不保留 demo 自定义维度。binary 状态 pass/fail/unknown/not_applicable 且 value 永远 null；其他 kind 状态 measured/unknown/not_applicable，unknown/not_applicable 的 value 为 null。",
+            "dimensions 结果为 id/status/reason/value/evidence_refs，unit 为 artifact/object/delivery 另必填 objects，按冻结 references/grouped-dimensions.md 逐对象取证，仅覆盖规范注册维度；名称、标准、适用范围及 score 量尺来自统一规范，不保留 demo 自定义维度。binary 状态 pass/fail/unknown/not_applicable 且 value 永远 null；其他 kind 状态 measured/unknown/not_applicable，unknown/not_applicable 的 value 为 null。",
             "dimensions[].value 为 number/object/null：score 的 measured value 必须在有限 scale.min/max 范围内（允许负值），不擅设达标阈值；count 是非负整数；ratio 保留非负有限 numerator/denominator 对象，零分母显示 N/A。",
             "派发 worker 前与 summary 前运行 verify-spec --spec runtime/audit-spec.json --snapshot runtime/snapshot.json 核验规范、冻结设计与全部资源；不可只核验规范文件本身。",
             "packet input-index.json 提供原输入及 mapped 输入的根类型、源哈希和规范定位；直接引用自动 locator（RFC6901 根为空字符串，嵌套容器用 JSON 编码 Pointer 链），用 verify-citations --packet INDEX --report REPORT 或 case --packet INDEX 解析并核验已注册来源。未经注册的来源保留 unchecked，不冒充全量证据定位已验证。",

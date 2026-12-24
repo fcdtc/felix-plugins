@@ -1,5 +1,5 @@
 interface:
-  display_name: "MIA 单评与横评"
-  short_description: "审计 MIA Agent 或 Workflow 任务，或用两份单评报告链接生成离线横评"
+  display_name: "MIA 维度生成、单评与横评"
+  short_description: "按 Agent 或 Workflow 设计和关注点生成量表，支持单评与配对横评"
 policy:
   allow_implicit_invocation: false

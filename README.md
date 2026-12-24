@@ -60,6 +60,7 @@ Codex IDE 扩展不使用 plugin marketplace 时，可以把所需 skill 安装�
 
 手动调用 [mia-eval](plugins/felix-skills/skills/mia-eval/SKILL.md) 时按输入选择模式。
 
+- 生成维度文档时，传 MIA 设计链接或固定版本信息和关注点。例如 `生成维度 <Agent 设计链接> 关注工具使用、内容质量与推送时机`。生成的 Markdown 可以直接作为单评的维度文件。
 - 单评传一个 MIA 评测任务链接。每例由独立子代理审计，主 Agent 自主调整并发。
 - 横评传两份本地单评报告链接，例如 `file:///path/A/site/index.html` 和 `file:///path/B/site/index.html`。保留两份完整运行目录，即可离线生成 A 对 B 的 HTML 报告。
 

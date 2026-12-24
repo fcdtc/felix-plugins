@@ -1,6 +1,7 @@
 """从两份本地 MIA 单评快照生成离线横评。"""
 import argparse
 import hashlib
+import importlib.util
 import json
 import math
 import os
@@ -16,6 +17,13 @@ BASE = {
     "design_adherence": ("设计遵循率", "通过检查项 ÷ 可判定检查项。两份报告各自统计，检查项范围可能不同。"),
     "tool_adherence": ("工具使用正确率", "正确调用 ÷ 可判定调用。仅入参错误被拒绝计错。"),
 }
+
+
+def load_renderer():
+    spec = importlib.util.spec_from_file_location("mia_eval_renderer", Path(__file__).with_name("render_report.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def require(condition, message):
@@ -89,6 +97,13 @@ class Report:
         index = unique(inventory["cases"], "case_key")
         require(len(cases) == stats["total"] > 0, "统计与清单案例数不符")
         self.inputs, self.metrics = {}, {}
+        definitions = manifest.get("audit_spec", {}).get("dimensions", [])
+        grouped = any("group" in d for d in definitions)
+        reports = {}
+        if grouped:
+            renderer = load_renderer()
+            renderer.validate_audit_spec(manifest["audit_spec"])
+            require(renderer.audit_spec_hash(manifest["audit_spec"]) == stats["audit_spec_sha256"], "分组规范摘要不一致")
         self.checks = {tuple(c["required_check_ids"]) for c in cases.values()}
         for key in cases:
             require(re.fullmatch(r"case-\d+", key), "无效案例键")
@@ -106,11 +121,17 @@ class Report:
             file = key + ".json"
             report = load(root / "reports" / file, sources[file]["sha"])
             require(report["case_key"] == key, "逐例报告错位")
+            if grouped:
+                renderer.validate_case(report, manifest)
+                reports[key] = report
             values = dict(report["metrics"])
             usage = report.get("token_usage", {}).get("cumulative", {})
             for field in ("total_tokens", "prompt_tokens", "completion_tokens"):
                 values[field] = usage.get(field) if usage.get("status") == "measured" else None
             self.metrics[key] = values
+        if grouped:
+            require(renderer.dimension_statistics(manifest, reports) == stats["dimensions"],
+                    "分组统计与原始报告不一致，请使用同版渲染器重建单评")
         for d in self.dimensions.values():
             d["by_key"] = unique(d["cases"], "case_key")
             require(d["by_key"].keys() == cases.keys(), "维度案例与清单不一致")
@@ -139,6 +160,9 @@ def table(headers, groups):
     head = "".join(f"<th>{h}</th>" for h in headers)
     bodies = []
     for group in groups:
+        if isinstance(group, str):
+            bodies.append(f'<tbody><tr class="group"><th colspan="{len(headers)}">{escape(group)}</th></tr></tbody>')
+            continue
         rows = ["<tr>" + "".join(f"<td>{cell}</td>" for cell in row) + "</tr>" for row in group]
         bodies.append("<tbody>" + "".join(rows) + "</tbody>")
     return f'<div class="scroll"><table><thead><tr>{head}</tr></thead>{"".join(bodies)}</table></div>'
@@ -202,9 +226,19 @@ def quality(reports, pairs, headings):
         add(name, standard, results)
 
     left, right = reports
+    grouped = any("group" in d for r in reports for d in r.dimensions.values())
+    groups = [rows]
+    last_group = None
+    if grouped:
+        helper = load_renderer().grouped_module()
     for name in dict.fromkeys([*left.dimensions, *right.dimensions]):
         dims = [r.dimensions.get(name) for r in reports]
         original, notes = [], []
+        group = next((d["group"] for d in dims if d and "group" in d), None)
+        if grouped and group != last_group:
+            last_group = group
+            rows = []
+            groups.extend([group or "其他维度", rows])
         for report, d in zip(reports, dims):
             if not d:
                 original.append("—")
@@ -212,19 +246,46 @@ def quality(reports, pairs, headings):
             counts = d["counts"]
             original.append(measure(d["kind"], d["cases"])[1] +
                             f" · 未知 {counts['unknown']} · 不适用 {counts['not_applicable']}")
+            if "group" in d:
+                original[-1] = measure(d["kind"], d["cases"])[1] + "<br>" + helper.coverage(d)
+                if d["unit"] != "binary":
+                    original[-1] += "<br>" + helper.detail(d)
+                notes.append(report.label + " · " + helper.coverage(d))
             notes.append(f"{report.label}\n{escape(d['standard'])}\n{escape(d['applicability'])}")
         raw.append([escape(name), *original])
         a, b = dims
-        if not a or not b or any(a[k] != b[k] for k in ("standard", "kind", "scale")):
+        keys = ("standard", "kind", "scale")
+        if group:
+            keys += ("unit", "group", "applicability", "rules_sha256")
+        if not a or not b or any(a.get(k) != b.get(k) for k in keys):
             add(name, "\n\n".join(notes), [(None, v) for v in original])
+            continue
+        if group and a["unit"] in ("artifact", "object"):
+            samples, total = helper.paired_objects(a, b, pairs)
+            results = []
+            for values in samples:
+                score = statistics.mean(values) if values else None
+                results.append((score, f"{score:.2f} 分 · {len(values)} 对案例 · {total} 对同类对象"
+                                if values else "— · 0 对对象"))
+            add(name, "\n\n".join(notes), results, False)
             continue
         valid = ("pass", "fail") if a["kind"] == "binary" else ("measured",)
         common = [(i, j) for i, j in pairs if a["by_key"][i]["status"] in valid
                   and b["by_key"][j]["status"] in valid]
         results = [measure(d["kind"], [d["by_key"][pair[k]] for pair in common])
                    for k, d in enumerate(dims)]
+        if group and not common:
+            results = [(None, "— · 0 对案例")] * 2
         add(name, "\n\n".join(notes), results, a["kind"] in ("binary", "ratio"))
-    return dict(quality=table(["维度", *headings, "差值"], [rows]),
+        if group and a["unit"] == "delivery":
+            samples, n = helper.paired_objects(a, b, pairs, delivery=True)
+            completed = []
+            for values in samples:
+                rate = fraction(sum(values), n)
+                completed.append((rate, bar(rate, f"{sum(values)}/{n} 项") if n else "— · 0 对事项"))
+            add("应交付完成率", "\n".join(r.label + " · " + helper.detail(d)
+                                     for r, d in zip(reports, dims)), completed)
+    return dict(quality=table(["维度", *headings, "差值"], groups),
                 raw=table(["维度", *headings], [raw]) if raw else "无自定义维度",
                 dialogs="".join(dialogs))
 

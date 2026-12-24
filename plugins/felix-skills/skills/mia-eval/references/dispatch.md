@@ -101,7 +101,7 @@ manifest={RUN_DIR}/manifest.json
 输出JSON={RUN_DIR}/reports/{case_key}.json
 输出HTML={RUN_DIR}/review-pages/cases/{case_key}.html
 
-1. 首条回传case_key+ordinal，继续工作无需等待。运行verify-spec --spec <冻结规范> --snapshot <快照>，核对显式hash与manifest。读同一冻结规范、统一规则文件、contract/example/axis-examples、manifest本例、brief及SKILL“报告表达”。审计全部内置与自定义维度，不接收其他case结论或主线程预判；先独立判断再对照人工评论。
+1. 首条回传case_key+ordinal，继续工作无需等待。运行verify-spec --spec <冻结规范> --snapshot <快照>，核对显式hash与manifest。读同一冻结规范、统一规则文件、contract/example/axis-examples、manifest本例、brief及SKILL“报告表达”。有 group 字段时先读冻结 scope 的统一评分规则和 [分组量表](grouped-dimensions.md)，按 unit 记录对象与交付清单。审计全部内置与自定义维度，不接收其他case结论或主线程预判；先独立判断再对照人工评论。
 2. 读完整本例输入和全部实际调用。Agent已有history完整字段直接复用，只补packet列出的缺项debug；必要时用冻结prepare packet产生新目录。Workflow只读官方get/debug-result既有session，用冻结workflow_packet.py --source --cycles-pointer --graph-id --session-id --tool-map --out生成真实节点包；完整分页后才--complete，LLM内部trace不可读/未确认加--internal-calls-unavailable。先读acquisition.md的Workflow包规则，不能把所有节点当工具或伪造message/tool_call ID。思考与累计Prompt按必要定位读，不重拉共享设计。
 3. 对全部audit_spec.checks逐项填expected/observed/status与规则、执行引用；恰好包含注册ID，不增删。identity/design/tool_usage各自判断。固定设计明确要求的阶段、分页、结果处理，以及业务前置、对象语义、误读等归design，不另加通用收尾要求，不连带调用fail。
 4. 读冻结references/tool-call-scoring.md。tool_usage_review.calls覆盖全部packet已知调用复合ID集合与顺序，不只比数量；outcome决定status，初错与实际retry分别保留。input_rejected必须证实Agent入参拒绝，服务超时等non_input_error为pass另记运行失败，原因不明/无回包为unknown。清单不全明确标识，已知调用无缺项，不造未发生调用。
