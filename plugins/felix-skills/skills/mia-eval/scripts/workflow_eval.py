@@ -9,6 +9,11 @@ from pathlib import Path
 import re
 import statistics
 from string import Template
+import sys
+
+DEFAULT_INPUT = "user_input"
+LEGACY_INPUT = "case_json"
+ROW_LIMIT = 650_000
 
 import importlib.util
 
@@ -32,13 +37,92 @@ def require(condition, message):
 
 def records_from(paths):
     pages = [load(path) for path in paths]
+    require(pages and all(page.get("status_info", {}).get("status_code", 0) == 0 for page in pages),
+            "缺结果页或结果查询失败")
     rows = [row for page in pages for row in page["records"]]
-    require(len(rows) == int(pages[0]["total"]) and len({str(r["data_id"]) for r in rows}) == len(rows),
-            "结果页有遗漏或重复数据 ID")
+    require(all(int(page["total"]) == len(rows) for page in pages)
+            and len({str(r["data_id"]) for r in rows}) == len(rows),
+            "结果页有遗漏、总数不一致或重复数据 ID")
     return rows
 
 
-def convert(task_file, record_files, export_file, out):
+def workflow_input(graph_file, *, published=True):
+    """核对评分图只有一个与 Start 一致的顶层字符串入参。"""
+    response = load(graph_file)
+    require(response.get("status_info", {}).get("status_code") == 0, "workflow get 未成功")
+    graphs = response["graph_list"]
+    require(len(graphs) == 1, "需要唯一评分 Workflow 图")
+    graph, = graphs
+    require(graph.get("id") and graph.get("motif_id"), "评分 Workflow 缺图或 motif 标识")
+    if published:
+        require(int(graph["version"]) > 0, "转换目标和跑批预检必须使用固定发布版本")
+    starts = [node for node in graph["nodes"] if int(node["node_type"]) == 1]
+    require(len(starts) == 1, "评分 Workflow 必须恰有一个 Start 节点")
+    fields = starts[0]["schema"]["output_params"]
+    require(len(fields) == 1 and fields[0].get("param_type") == 1,
+            "评分 Workflow Start 必须恰有一个字符串出参")
+    name = fields[0].get("name")
+    require(isinstance(name, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) and name != "case_id",
+            "Start 字段不能作为评分 CSV 列名")
+    top = (graph.get("graph_param") or {}).get("input_params")
+    require(top, f"工作流顶层未声明 {name}；改 CSV 无效，请在同一草稿用网页保存后回读")
+    require(len(top) == 1 and top[0].get("name") == name and top[0].get("type_list") == [1],
+            f"评分 Workflow 顶层必须恰有一个与 Start 一致的字符串入参 {name}")
+    return graph, name
+
+
+def scoring_case(entry, column=None):
+    """读取一个证据格，不在多个候选字段之间猜测。"""
+    require(isinstance(entry, dict) and isinstance(entry.get("case_id"), str) and entry["case_id"].strip(),
+            "缺有效案例 ID")
+    if column is None:
+        columns = [name for name in entry if name != "case_id"]
+        require(len(columns) == 1, "案例证据列缺失或有歧义")
+        column = columns[0]
+    require(isinstance(entry.get(column), str) and entry[column].strip(), f"缺证据列 {column}")
+    case = json.loads(entry[column])
+    require(isinstance(case, dict) and entry["case_id"] == case.get("case_id"), "案例 ID 错位")
+    require(all(key in case for key in ("original_input", "cycles", "source")), "评分案例缺原始证据字段")
+    return case
+
+
+def read_scoring_csv(path, input_name):
+    """预检单证据列的 CSV，保留原始 JSON 文本以便逐值比较。"""
+    path = Path(path)
+    require(path.suffix.lower() == ".csv", "评分数据集必须是 CSV")
+    csv.field_size_limit(sys.maxsize)
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        reader = csv.DictReader(stream, strict=True)
+        fields = reader.fieldnames or []
+        columns = [name for name in fields if name != "case_id"]
+        require(len(fields) == 2 and fields.count("case_id") == 1 and len(columns) == 1,
+                "评分 CSV 必须有 case_id 和唯一证据列；不能使用分段列或重复表头")
+        column, = columns
+        require(column in (input_name, DEFAULT_INPUT, LEGACY_INPUT),
+                f"CSV 证据列 {column!r} 不匹配工作流入参 {input_name!r}")
+        rows = []
+        for row in reader:
+            require(set(row) == {"case_id", column}, f"CSV 第 {reader.line_num} 行列数不符")
+            scoring_case(row, column)
+            require(len(dump(row).encode("utf-8")) <= ROW_LIMIT, f"{row['case_id']} 超过 MIA 单行数据限制")
+            rows.append(row)
+    require(rows and len({row["case_id"] for row in rows}) == len(rows), "CSV 为空或存在重复案例 ID")
+    return column, rows
+
+
+def preflight(graph_file, csv_file=None):
+    graph, name = workflow_input(graph_file, published=csv_file is not None)
+    result = dict(graph_id=str(graph["id"]), motif_id=str(graph["motif_id"]), version=int(graph["version"]), input=name)
+    if csv_file is not None:
+        column, rows = read_scoring_csv(csv_file, name)
+        result.update(rows=len(rows), mapping={name: column})
+    return result
+
+
+def convert(task_file, record_files, export_file, out, graph_file=None):
+    require(out.suffix.lower() == ".csv", "评分数据集只交付 CSV")
+    name = workflow_input(graph_file)[1] if graph_file is not None else DEFAULT_INPUT
+    csv.field_size_limit(sys.maxsize)
     tasks = load(task_file)["tasks"]
     require(len(tasks) == 1, "需要唯一 Alfred 任务")
     task_id, task = next(iter(tasks.items()))
@@ -88,15 +172,17 @@ def convert(task_file, record_files, export_file, out):
         # 保留真实图片 URL，只转义会被 MIA 当成图片的 Markdown 占位符。
         wire = re.sub(r'!(?=\[[^\]]{0,80}\]\((?!https?://|data:))', lambda _: r'\u0021', dump(payload))
         require(json.loads(wire) == payload, f"{case_id} 的转义改变了证据")
-        item = dict(case_id=case_id, case_json=wire)
-        require(len(dump(item).encode()) <= 650000, f"{case_id} 超过 MIA 单行数据限制")
+        item = {"case_id": case_id, name: wire}
+        require(len(dump(item).encode("utf-8")) <= ROW_LIMIT, f"{case_id} 超过 MIA 单行数据限制")
         result.append(item)
     require(result and not exports, "CSV 有未匹配轮次或任务为空")
     out.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with open(out, "x", encoding="utf-8", newline="", opener=private_file) as stream:
-        writer = csv.DictWriter(stream, fieldnames=["case_id", "case_json"])
+        writer = csv.DictWriter(stream, fieldnames=["case_id", name])
         writer.writeheader()
         writer.writerows(result)
+    column, readback = read_scoring_csv(out, name)
+    require(column == name and readback == result, "写后回读与转换结果不一致；不要交付此 CSV")
     return len(result)
 
 
@@ -118,7 +204,7 @@ def build(graph_file, rubric, design_file, model_file, out):
     require(bool(design["source_version"]) and bool(design["common"].strip()), "缺固定设计或版本")
     def param(name, source=None, kind=1):
         return dict(name=name, param_type=kind, **({"source_type": 1, "source_value": source} if source else {}))
-    start["schema"]["output_params"] = [param("user_input")]
+    start["schema"]["output_params"] = [param(DEFAULT_INPUT)]
     end["schema"]["input_params"] = []
     nodes, edges = [start], []
     for i, d in enumerate(dims, 1001):
@@ -139,11 +225,11 @@ def build(graph_file, rubric, design_file, model_file, out):
             f"reason 为简洁中文依据，refs 为工具名数组。{items}对象未评分时明确 U/NA。"
         )
         config = dict(model, config_id=1, system=system, model_output_format=2, memory_num=0,
-                      prompt="按固定标准评估输入。\n{$.user_input}")
+                      prompt="按固定标准评估输入。\n{$." + DEFAULT_INPUT + "}")
         nodes.append(dict(id=ident, node_alias=d["name"], node_type=109,
                           display=dump({"position": {"x": (i-1001)*360, "y": 380}}),
                           config=dump(dict(model_config=[config], selected_config_id=1)),
-                          schema=dict(input_params=[param("user_input", f"$.node_outputs.{start['id']}.user_input")],
+                          schema=dict(input_params=[param(DEFAULT_INPUT, f"$.node_outputs.{start['id']}.{DEFAULT_INPUT}")],
                                       output_params=[param("content"), param("reasoning_content"), param("notices", kind=9)])))
         end["schema"]["input_params"].append(param(code, f"$.node_outputs.{ident}.content"))
         for left, right in ((start["id"], ident), (ident, end["id"])):
@@ -216,8 +302,7 @@ def report(record_files, rubric, task_file, out, space=None):
     for row in records_from(record_files):
         require(str(row["task_id"]) == task_id, "评分记录属于其他任务")
         entry, = json.loads(row["data_item"]["data"])
-        case = json.loads(entry["case_json"])
-        require(entry["case_id"] == case["case_id"], "案例 ID 错位")
+        case = scoring_case(entry)
         cycles = [c for c in row["exec_cycles"] if int(c["exec_cycle"]) > 0]
         cycle, = cycles or [{}]
         if cycle.get("output") and int(cycle["status"]) == 3:
@@ -304,6 +389,9 @@ def private_file(path, flags):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     modes = cli.add_subparsers(dest="mode", required=True)
+    check = modes.add_parser("preflight", help="只读检查评分图外部入参及 CSV 映射")
+    check.add_argument("--graph", required=True, help="完整 workflow get 响应")
+    check.add_argument("--csv", help="可选；指定时必须使用固定发布图，返回实际映射")
     for name in ("build", "convert", "report"):
         cmd = modes.add_parser(name)
         cmd.add_argument("--out", type=Path, required=True)
@@ -314,6 +402,7 @@ def main():
             cmd.add_argument("--records", nargs="+", required=True)
         if name == "convert":
             cmd.add_argument("--export")
+            cmd.add_argument("--graph", help="目标评分 Workflow 固定发布版的完整 workflow get 响应")
         if name == "report":
             cmd.add_argument("--rubric", required=True)
             cmd.add_argument("--space-id", type=int)
@@ -322,10 +411,13 @@ def main():
         if args.mode == "build":
             total = build(args.graph, args.rubric, args.design, args.model, args.out)
         elif args.mode == "convert":
-            total = convert(args.task, args.records, args.export, args.out)
+            total = convert(args.task, args.records, args.export, args.out, args.graph)
+        elif args.mode == "preflight":
+            print(dump(preflight(args.graph, args.csv)))
+            return
         else:
             total = report(args.records, args.rubric, args.task, args.out, args.space_id)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, csv.Error) as error:
         cli.exit(2, f"无法完成 {args.mode}：{error}\n")
     print(f"{total} · {args.out.absolute()}")
 

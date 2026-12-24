@@ -11,25 +11,32 @@
    python3 -I -B <SKILL_DIR>/scripts/workflow_eval.py build --graph draft.json --rubric rubric.md --design design.json --model model.json --out nodes.json
    ```
 
-3. 用 `workflow update --nodes-file` 保存到同一 WIP，再回读。验收 Start.user_input 到每个二级维度各一条边，每个维度到 End 各一条边。一级维度只用于报告分组。每个评分节点有独立提示、固定设计和独立输出。End 按指标编号收集评分，不再用模型汇总。
-4. 用已授权样本调试，核对各评分节点实际收到的调用请求和回包、并发启动、缺证状态及可解析输出。修复字段注入和动作为事实证据的误判后再发布。发布前确认目标修订，发布后回读版本和业务场景绑定。实际输出数应等于量表二级指标数。
+3. 用 `workflow update --nodes-file` 保存到同一 WIP，再回读。验收 Start 的字符串输出到每个二级维度各一条边，每个维度到 End 各一条边。一级维度只用于报告分组。End 按指标编号收集各节点的独立输出，不再用模型汇总。
+4. **发布门禁**：对刚回读的草稿执行 `python3 -I -B <SKILL_DIR>/scripts/workflow_eval.py preflight --graph draft-readback.json`。Start 的 `schema.output_params` 和工作流的 `graph_param.input_params` 必须各有一个同名字符串字段（本技能新建图用 `user_input`）。CLI 的 `--nodes-file` 不会同步顶层。若顶层缺失，保留 Start 和评分节点不动，在同一草稿经 MIA 网页保存后再回读重验；这是已验证的同步路径，不假定存在单独的顶层编辑入口。仍缺失就明确阻塞，不改 CSV 凑匹配。CLI 显式映射即使能运行也不证明页面可映射。
+5. 用已授权样本调试，核对各评分节点收到的调用请求和回包、并发启动、缺证状态及可解析输出。修复误判并确认目标修订后再发布。发布后回读固定版本、业务场景绑定和顶层入参；需要页面跑批时另核对该版本的映射控件，不以 CLI 调试通过代替页面验收。实际输出数应等于量表二级指标数。
 
 ## 转换 Alfred 结果
 
 1. 从源任务链接取 task_id，用 `evaluation task get` 回读任务，用 `evaluation task record-list` 拉齐全部页。接口取原始输入和来源标识，结果与调用优先用可见 API 字段，API 缺值时用原任务导出目录的 `评测明细.csv` 补齐。性能明细和旧指标列不进入裁判。两边都有时核对运行标识、输出与调用序列。取不到的原始证据保留缺口。
-2. 命令支持多个结果页。转换以会话 ID 与轮次关联 CSV，保留原任务、数据、会话和固定版本。每例一行，`case_json` 包含 original_input、cycles 和 source。示例图片占位符只做序列化转义。
+2. 运行 `convert` 生成 UTF-8 CSV。每例一行，只有 `case_id` 和一个字符串证据列。证据列储存完整 JSON，含 `case_id`、`original_input`、`cycles` 和 `source`；不转飞书 Sheet、不拆列。未指定目标图时证据列为 `user_input`；给出目标图时，先回读指定发布版本，把完整 `workflow get` 响应传给 `--graph`，使用核验过的同名入参。缺原始导出时省略 `--export`。示例图片占位符只做序列化转义。
 
    ```bash
-   python3 -I -B <SKILL_DIR>/scripts/workflow_eval.py convert --task alfred-task.json --records page*.json --export 评测明细.csv --out scoring.csv
+   python3 -I -B <SKILL_DIR>/scripts/workflow_eval.py convert --task alfred-task.json --records page*.json --export 评测明细.csv --graph graph.json --out scoring.csv
    ```
 
-3. 验收 CSV 行数与源案例一致，无重复或失配。缺 CSV 时省略 `--export`。若任务需要可见工具或产物而来源确实缺证，注明缺口，并按授权决定是否补查。导入时用 `dataset create --motif-id <评分motif> --file scoring.csv`，回读核对行数与字段。
+3. 转换成功时脚本回读 CSV，逐值比对案例 ID、顺序和 JSON 原文，并检查 MIA 单行 650,000 字节上限；长字段按 CSV 规则读写，不手动拆分。失败退出 2，不交付未通过校验的文件。仅交付 CSV 时，不创建平台数据集；未给目标图时注明尚未核验目标映射。若发现源证据缺口，注明并按授权决定是否补查。
 
 ## 批跑与报告
 
-1. 用 `evaluation task create --eval-type graph --task-type 1` 绑定已核验的 Workflow 固定版本及转换数据集，`--mapping '{"user_input":"case_json"}'`。平台人工占位指标仅满足创建条件，实际判定从 End 结果读取。
+1. **映射预检**：用指定发布版的完整 `workflow get` 响应和待导入的本地 CSV 执行下方命令。脚本只读，无需访问平台；成功输出 JSON（图、motif、版本、入参、行数和 `mapping`），失败退出 2 并定位字段、图声明、行或格式问题。接受目标同名列，以及历史 `case_json` 或默认 `user_input` 列；存在多列、拆列或字段不符时拒绝预检。顶层缺声明按[发布门禁](#创建评分-workflow)修图，不靠重传或改表头。
+
+   ```bash
+   python3 -I -B <SKILL_DIR>/scripts/workflow_eval.py preflight --graph graph.json --csv scoring.csv
+   ```
+
+   预检通过后，按授权执行 `dataset create --motif-id <评分motif> --file scoring.csv`，或复用已存在的数据集；回读字段和全部数据项，核对案例 ID、行数及证据列与本地 CSV 一致。用 `evaluation task create --eval-type graph --task-type 1` 绑定回读的数据集和预检确认的版本，`--mapping` 取预检返回的映射（左侧是 Workflow 入参，右侧是 CSV 列；`case_id` 不映射）。平台人工占位指标仅满足创建条件，实际判定从 End 结果读取。
 2. 轮询任务状态直至终态，读取全部 `record-list` 页和 `task get` 响应。按数据和轮次核对分母、节点结果与发布版本。一项缺失或非法时保留该项为未知。取不到评分 JSON 时读取节点结果定位缺口，禁止用本地模型补打分。
-3. 使用与发布图一致的量表生成报告。HTML 主表只保留维度、通过率或均分、有效数、覆盖率。逐例评分与依据可展开。报告与同名 `.workflow.json` 一起保管供横评，配套文件含原始输入，按私有评测证据处理。
+3. 使用与发布图一致的量表生成报告。报告直接读取任务记录中的 `case_id` 和唯一证据列（`user_input`、历史 `case_json` 或生成时使用的目标同名列），逐例核对 JSON 内外案例 ID；缺列或多列时停止，不改原始记录来适配。HTML 主表只保留维度、通过率或均分、有效数、覆盖率。逐例评分与依据可展开。报告与同名 `.workflow.json` 一起保管供横评，配套文件含原始输入，按私有评测证据处理。
 
    ```bash
    python3 -I -B <SKILL_DIR>/scripts/workflow_eval.py report --task score-task.json --records page*.json --rubric rubric.md --space-id <空间ID> --out report.html
