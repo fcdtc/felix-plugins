@@ -66,7 +66,7 @@ def render(data):
             if name in metrics or unit not in grouped.UNITS:
                 raise ValueError(f"{code} 名称重复或口径无效")
             metrics.add(name)
-            binary = unit in ("二元", "交付")
+            binary = unit in ("二元", "交付") or set(item.get("分档") or {}) == {"通过", "不通过"}
             result = "通过 / 不通过" if binary else "0–3 分"
             if result not in types:
                 types.append(result)

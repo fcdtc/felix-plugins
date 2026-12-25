@@ -5,13 +5,13 @@
 ## 创建评分 Workflow
 
 1. 回读被测 Alfred 的精确发布版，核对 System、固定 Skill 与被引用的指南、工具 Schema、平台注入绑定。编译确认的分组量表。将共享设计及每指标所需证据摘录为私有 JSON。结构为 `{"source_version":"Alfred v240","common":"共享规则和来源","by_dimension":{"a1":"本项的固定规则和来源"}}`。by_dimension 覆盖量表全部 ID。自动注入的字段与实际必填入参分别写明。
-2. 用 `workflow motif-create` 创建独立 motif，回读空白 Start / End 草稿，保存完整 `workflow get` 响应。由 `model list` 选择有权限的裁判模型，整理对应的 LLMV2 模型配置为 JSON。用以下命令生成节点文件。
+2. 按[证据裁剪与校验](evidence-routing.md)准备各指标的输入选择规则。用 `workflow motif-create` 创建独立 motif，回读空白 Start / End 草稿，保存完整 `workflow get` 响应。由 `model list` 选择有权限的裁判模型，整理对应的 LLMV2 模型配置为 JSON。用以下命令生成节点文件。
 
    ```bash
    python3 -I -B <SKILL_DIR>/scripts/workflow_eval.py build --graph draft.json --rubric rubric.md --design design.json --model model.json --out nodes.json
    ```
 
-3. 用 `workflow update --nodes-file` 保存到同一 WIP，再回读。验收 Start 的字符串输出到每个二级维度各一条边，每个维度到 End 各一条边。一级维度只用于报告分组。End 按指标编号收集各节点的独立输出，不再用模型汇总。
+3. 用 `workflow update --nodes-file` 保存到同一 WIP，再回读。验收 Start → Python → N 个二级裁判 → End。共 N+3 个节点、2N+1 条边。Python 每个输出只接同编号的裁判。一级维度只用于报告分组。End 按指标编号收集各节点的独立输出，不再用模型汇总。
 4. **发布门禁**：对刚回读的草稿执行 `python3 -I -B <SKILL_DIR>/scripts/workflow_eval.py preflight --graph draft-readback.json`。Start 的 `schema.output_params` 和工作流的 `graph_param.input_params` 必须各有一个同名字符串字段（本技能新建图用 `user_input`）。CLI 的 `--nodes-file` 不会同步顶层。若顶层缺失，保留 Start 和评分节点不动，在同一草稿经 MIA 网页保存后再回读重验；这是已验证的同步路径，不假定存在单独的顶层编辑入口。仍缺失就明确阻塞，不改 CSV 凑匹配。CLI 显式映射即使能运行也不证明页面可映射。
 5. 用已授权样本调试，核对各评分节点收到的调用请求和回包、并发启动、缺证状态及可解析输出。修复误判并确认目标修订后再发布。发布后回读固定版本、业务场景绑定和顶层入参；需要页面跑批时另核对该版本的映射控件，不以 CLI 调试通过代替页面验收。实际输出数应等于量表二级指标数。
 
@@ -42,4 +42,4 @@
    python3 -I -B <SKILL_DIR>/scripts/workflow_eval.py report --task score-task.json --records page*.json --rubric rubric.md --space-id <空间ID> --out report.html
    ```
 
-4. 验收全部案例、维度、未知及不适用状态可复核。逐对象均分由代码重算。格式恢复和原判冲突在交付中具体说明。横评使用 `compare_reports.py`，对象键与证据层级齐备才做对象配对。
+4. 验收全部案例、维度、未知及不适用状态可复核。多对象判定按实质违规优先、关键缺证其次、适用对象全通过再次、全部不适用最后的顺序复算。格式恢复和原判冲突在交付中具体说明。横评使用 `compare_reports.py`，对象键与证据层级齐备才做对象配对。

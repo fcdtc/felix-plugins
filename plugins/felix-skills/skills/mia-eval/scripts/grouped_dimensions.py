@@ -35,7 +35,7 @@ def compile_markdown(source):
             match = re.fullmatch(r"\*\*口径\*\* (\S+) · \*\*适用\*\* (.+) · \*\*不适用\*\* (.+) · \*\*未知\*\* (.+) · \*\*配对\*\* (.+)", scope)
             check(match and match[1] in UNITS, "缺少适用、缺证或配对规则：" + code)
             unit = UNITS[match[1]]
-            binary = unit in ("binary", "delivery")
+            binary = unit in ("binary", "delivery") or ("**通过**" in standard and "**不通过**" in standard)
             levels = ["通过", "不通过"] if binary else [f"{n} 分" for n in range(4)]
             check(all(f"**{level}**" in standard for level in levels), "缺评分档：" + code)
             dimensions.append(dict(id=code.lower(), name=code + " " + name, group=group.strip(),
@@ -60,6 +60,8 @@ def validate_result(definition, result, refs):
     check(isinstance(objects, list), "objects 须为数组")
     delivery = unit == "delivery"
     allowed = {"unknown", "not_applicable"} | ({"completed", "missed"} if delivery else {"measured"})
+    if not delivery and definition.get("kind") == "binary":
+        allowed = {"pass", "fail", "unknown", "not_applicable"}
     seen, scores = set(), []
     for obj in objects:
         check(isinstance(obj, dict) and set(obj) == {"key", "type", "layer", "status", "value", "reason", "evidence_refs"},
@@ -79,6 +81,11 @@ def validate_result(definition, result, refs):
             check(obj["value"] is None, "未评分对象分值须为空")
     if delivery:
         check(objects or status == "unknown" or result["evidence_refs"], "无应交付项须有证据")
+        return
+    if definition.get("kind") == "binary":
+        states = {obj["status"] for obj in objects}
+        expected = next((s for s in ("fail", "unknown", "pass", "not_applicable") if s in states), None)
+        check(status == expected if states else status in ("unknown", "not_applicable"), "案例与逐件判定不符")
         return
     expected = ("measured" if scores else "unknown" if any(o["status"] == "unknown" for o in objects)
                 or (not objects and status == "unknown") else "not_applicable")
@@ -115,6 +122,13 @@ def summarize(row):
 
 
 def detail(row):
+    if row.get("kind") == "binary" and row["unit"] != "delivery":
+        items = [o for c in row["cases"] for o in c.get("objects", [])]
+        if not items:
+            return coverage(row)
+        counts = Counter(o["status"] for o in items)
+        return (f"对象通过 {counts['pass']} · 不通过 {counts['fail']} · "
+                f"未知 {counts['unknown']} · 不适用 {counts['not_applicable']}")
     data = summarize(row)
     if row["unit"] == "delivery":
         return ("应交付完成率 {rate} · 完成 {completed} · 未完成 {missed} · 未知 {unknown} · "
@@ -124,6 +138,7 @@ def detail(row):
 
 
 def paired_objects(a, b, pairs, delivery=False):
+    binary = not delivery and a.get("kind") == "binary"
     samples = [[], []]
     total = 0
     for i, j in pairs:
@@ -131,6 +146,8 @@ def paired_objects(a, b, pairs, delivery=False):
         for d, key in ((a, i), (b, j)):
             items = d["by_key"][key].get("objects", [])
             valid = ("completed", "missed") if delivery else ("measured",)
+            if binary:
+                valid = ("pass", "fail")
             indexes.append({(o["key"], o["type"], o["layer"]): o for o in items
                             if o["status"] in valid and not o["key"].startswith("local:")})
         common = indexes[0].keys() & indexes[1].keys()
@@ -140,6 +157,8 @@ def paired_objects(a, b, pairs, delivery=False):
         for target, index in zip(samples, indexes):
             if delivery:
                 target.extend(index[k]["status"] == "completed" for k in common)
+            elif binary:
+                target.append(all(index[k]["status"] == "pass" for k in common))
             else:
                 target.append(mean(index[k]["value"] for k in sorted(common)))
     return samples, total

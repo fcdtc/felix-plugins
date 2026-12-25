@@ -91,7 +91,7 @@ def validate_spec(value):
                 require(dimension["kind"] == "binary", "二元和交付项须使用 binary")
             else:
                 require(dimension["unit"] in ("artifact", "case", "object") and
-                        dimension["kind"] == "score" and dimension["scale"] == {"min": 0, "max": 3},
+                        (dimension["kind"] == "binary" or (dimension["kind"] == "score" and dimension["scale"] == {"min": 0, "max": 3})),
                         "分组评分项须使用 0–3 量表")
         text(dimension["id"], "dimensions[].id")
         require(re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", dimension["id"]) is not None, "dimensions[].id 必须是安全 slug")

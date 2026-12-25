@@ -289,7 +289,7 @@ def quality(reports, pairs, headings):
                             f" · 未知 {counts['unknown']} · 不适用 {counts['not_applicable']}")
             if "group" in d:
                 original[-1] = measure(d["kind"], d["cases"])[1] + "<br>" + helper.coverage(d)
-                if d["unit"] != "binary":
+                if d["unit"] != "binary" and not (d["unit"] == "case" and d["kind"] == "binary"):
                     original[-1] += "<br>" + helper.detail(d)
                 notes.append(report.label + " · " + helper.coverage(d))
             notes.append(f"{report.label}\n{escape(d['standard'])}\n{escape(d['applicability'])}")
@@ -306,9 +306,13 @@ def quality(reports, pairs, headings):
             results = []
             for values in samples:
                 score = statistics.mean(values) if values else None
+                if a["kind"] == "binary":
+                    results.append((score, bar(score, f"{sum(values)}/{len(values)} 例 · {total} 对对象")
+                                    if values else "— · 0 对对象"))
+                    continue
                 results.append((score, f"{score:.2f} 分 · {len(values)} 对案例 · {total} 对同类对象"
                                 if values else "— · 0 对对象"))
-            add(name, "\n\n".join(notes), results, False)
+            add(name, "\n\n".join(notes), results, a["kind"] == "binary")
             continue
         valid = ("pass", "fail") if a["kind"] == "binary" else ("measured",)
         common = [(i, j) for i, j in pairs if a["by_key"][i]["status"] in valid

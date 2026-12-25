@@ -1498,7 +1498,7 @@ def example_for_spec(spec):
         if unit in ("artifact", "object", "delivery"):
             report["dimensions"][-1]["objects"] = [
                 dict(key="source-1", type="practice", layer="final" if unit == "artifact" else "decision",
-                     status="completed" if unit == "delivery" else "measured", value=value,
+                     status="completed" if unit == "delivery" else ("pass" if kind == "binary" else "measured"), value=value,
                      reason="匿名示例", evidence_refs=["e-result"])]
     if spec["target"]["motif_type"] == "workflow":
         manifest["cases"][0]["message_ids"] = []
