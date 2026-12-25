@@ -1,5 +1,5 @@
 interface:
   display_name: "MIA Workflow 评测"
-  short_description: "根据 Agent 或 Workflow 设计生成量表，按维度裁剪证据并并行判定，转换案例并生成单评或横评"
+  short_description: "根据 Agent 或 Workflow 设计生成量表，按维度裁剪证据并并行判定，从评测链接生成数据集和单评或横评"
 policy:
   allow_implicit_invocation: false

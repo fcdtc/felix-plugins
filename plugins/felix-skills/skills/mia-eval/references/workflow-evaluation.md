@@ -17,8 +17,15 @@
 
 ## 转换 Alfred 结果
 
-1. 从源任务链接取 task_id，用 `evaluation task get` 回读任务，用 `evaluation task record-list` 拉齐全部页。按源记录的案例执行状态筛选：`status=2`（Failed）的案例整例跳过，对应导出明细也不使用；人工差评或个别工具失败不是跳过条件。对保留的案例，接口取原始输入和来源标识，结果与调用优先用可见 API 字段，API 缺值时用原任务导出目录的 `评测明细.csv` 补齐。性能明细和旧指标列不进入裁判。两边都有时核对运行标识、输出与调用序列。取不到的原始证据保留缺口。
-2. 运行 `convert` 生成 UTF-8 CSV。每例一行，只有 `case_id` 和一个字符串证据列。证据列储存完整 JSON，含 `case_id`、`original_input`、`cycles` 和 `source`；不转飞书 Sheet、不拆列。未指定目标图时证据列为 `user_input`；给出目标图时，先回读指定发布版本，把完整 `workflow get` 响应传给 `--graph`，使用核验过的同名入参。缺原始导出时省略 `--export`。示例图片占位符只做序列化转义。
+1. 只需提供原始 Agent 任务链接。先按官方 miacli 查看版本和空间。用同一已登录的 pony-mia 可执行文件，从用户项目目录运行。链接整段加引号。默认输出 `.eval/mia-<task_id>-workflow.csv`。可选 `--cli` 指定可执行文件路径，`--out` 指定新的文件名，`--graph` 传目标固定图的回读文件。
+
+   ```bash
+   python3 -I -B <SKILL_DIR>/scripts/from_link.py '<评测任务链接>'
+   ```
+
+   脚本通过 doctor 校验空间，自动获取 task、motif 和全部结果页。执行记录齐全时直接生成。缺输出或工具记录时，调用 `evaluation task export --export-type 3`，从成功响应中提取当前任务的 MIA 下载地址，只读 ZIP 内的评测明细。若在线回包缺证，按时间倒序查找 Downloads 下同任务的 MIA 导出 ZIP 和解压目录，逐份按任务、会话和轮次核验。交付时引用脚本实际返回的 source，区分在线与本地。用户指定仅在线验证时加 `--online-only`。全部来源都缺证时只补缺失任务的原始 ZIP 或 CSV，重跑时传 `--export`。已有完整私有快照时可走下方离线路径。
+
+2. 已有全量任务和分页快照时，按案例执行状态跳过整例 Failed，保留单项工具失败。运行 `convert` 生成 UTF-8 CSV。每例一行，只有 `case_id` 和一个字符串证据列。证据列储存完整 JSON，含 `case_id`、`original_input`、`cycles` 和 `source`；不转飞书 Sheet、不拆列。未指定目标图时证据列为 `user_input`；给出目标图时，先回读指定发布版本，把完整 `workflow get` 响应传给 `--graph`，使用核验过的同名入参。缺原始导出时省略 `--export`。示例图片占位符只做序列化转义。
 
    ```bash
    python3 -I -B <SKILL_DIR>/scripts/workflow_eval.py convert --task alfred-task.json --records page*.json --export 评测明细.csv --graph graph.json --out scoring.csv

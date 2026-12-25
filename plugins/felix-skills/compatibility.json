@@ -27,6 +27,12 @@
     "implement-spec": {"support": "claude-and-codex"},
     "improve-codebase-architecture": {"support": "claude-and-codex"},
     "in-your-own-words": {"support": "claude-and-codex"},
+    "callmap": {
+      "support": "claude-and-codex",
+      "environment_requirements": [
+        "飞书官方 lark-cli 支持文档读写、画板 SVG 导入及 raw/preview 导出；需目标文档及画板的相应权限和可查看预览的环境"
+      ]
+    },
     "mia-design": {
       "support": "claude-and-codex",
       "requires": ["writing-for-agents"],

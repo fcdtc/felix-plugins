@@ -1,0 +1,5 @@
+interface:
+  display_name: "飞书分域调用图"
+  short_description: "用可编辑模块和原生箭头在一张飞书画板上说明服务关系，可按调用顺序编号"
+policy:
+  allow_implicit_invocation: false
