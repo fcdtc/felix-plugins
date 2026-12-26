@@ -1,5 +1,5 @@
 interface:
   display_name: "飞书分域调用图"
-  short_description: "用可编辑模块和原生箭头在一张飞书画板上说明服务关系，可按调用顺序编号"
+  short_description: "用色块梳理跨服务或单仓代码的职责边界，可用彩色连线、步号和区间图例标出调用阶段"
 policy:
   allow_implicit_invocation: false

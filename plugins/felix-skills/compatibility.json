@@ -30,7 +30,9 @@
     "callmap": {
       "support": "claude-and-codex",
       "environment_requirements": [
-        "飞书官方 lark-cli 支持文档读写、画板 SVG 导入及 raw/preview 导出；需目标文档及画板的相应权限和可查看预览的环境"
+        "飞书官方 lark-cli 支持文档读写、画板 SVG 导入及 raw/preview 导出，需目标文档及画板的相应权限和可查看预览的环境",
+        "梳理单仓代码结构需可读取相关源码或用户提供的代码片段",
+        "可选用 @larksuite/whiteboard-cli 在本地预检排版和连接器"
       ]
     },
     "mia-design": {

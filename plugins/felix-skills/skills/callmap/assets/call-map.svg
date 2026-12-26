@@ -1,24 +1,215 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="800" height="330" viewBox="0 0 800 330">
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" font-family="Noto Sans SC, PingFang SC, sans-serif" fill="#172e42">
   <defs>
-    <marker id="request" markerWidth="10" markerHeight="8" refX="9" refY="4" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L10 4 L0 8 Z" fill="#225f89"/></marker>
-    <marker id="reply" markerWidth="10" markerHeight="8" refX="9" refY="4" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L10 4 L0 8 Z" fill="#7b4398"/></marker>
+    <marker id="request" markerWidth="12" markerHeight="10" refX="11" refY="5" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L12 5 L0 10 Z" fill="#225f89"/></marker>
+    <marker id="work" markerWidth="12" markerHeight="10" refX="11" refY="5" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L12 5 L0 10 Z" fill="#20735b"/></marker>
+    <marker id="result" markerWidth="12" markerHeight="10" refX="11" refY="5" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L12 5 L0 10 Z" fill="#7b4398"/></marker>
+    <marker id="delivery" markerWidth="12" markerHeight="10" refX="11" refY="5" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L12 5 L0 10 Z" fill="#a74b19"/></marker>
   </defs>
-  <rect width="800" height="330" fill="#ffffff"/>
-  <g font-family="Noto Sans SC, sans-serif" fill="#172e42">
-    <text x="24" y="38" font-size="25" font-weight="700">订单详情查询</text>
-    <text x="24" y="67" font-size="16">实线：查询请求　虚线：查询结果沿原调用返回</text>
-    <rect x="24" y="92" width="354" height="206" rx="14" fill="#fbf5ec" stroke="#c7d6dc"/>
-    <rect x="398" y="92" width="378" height="206" rx="14" fill="#eff6fa" stroke="#c7d6dc"/>
-    <text x="42" y="126" font-size="18" font-weight="700">接入域</text><text x="416" y="126" font-size="18" font-weight="700">订单域</text>
-    <rect x="65" y="165" width="190" height="70" rx="10" fill="#ffffff" stroke="#829aaa"/>
-    <rect x="539" y="165" width="190" height="70" rx="10" fill="#ffffff" stroke="#829aaa"/>
-    <g text-anchor="middle"><text x="160" y="194" font-size="20">查询入口</text><text x="160" y="218" font-size="15">example.web.api</text><text x="634" y="194" font-size="20">订单服务</text><text x="634" y="218" font-size="15">example.order.service</text></g>
-    <line x1="255" y1="183" x2="539" y2="183" stroke="#225f89" stroke-width="3" marker-end="url(#request)"/>
-    <polyline points="590,235 590,265 194,265 194,235" fill="none" stroke="#7b4398" stroke-width="3" stroke-dasharray="8 5" marker-end="url(#reply)"/>
-    <!-- 架构模式：保留接口名和连线，移除下面两个序号徽标组。 -->
-    <g><rect x="301" y="152" width="32" height="22" rx="8" fill="#225f89"/><text x="317" y="168" text-anchor="middle" font-size="14" fill="#ffffff">01</text></g>
-    <text x="341" y="169" font-size="16">GetOrder</text>
-    <g><rect x="301" y="237" width="32" height="22" rx="8" fill="#7b4398"/><text x="317" y="253" text-anchor="middle" font-size="14" fill="#ffffff">02</text></g>
-    <text x="341" y="254" font-size="16">返回订单详情</text>
+  <rect x="0" y="0" width="1600" height="900" fill="#ffffff"/>
+  <text x="36" y="54" font-size="34" font-weight="700">报表导出 · 从提交任务到收到下载链接</text>
+  <text x="36" y="88" font-size="18" fill="#445c70">按数字顺序读图。第 06 步按文件大小选择上传方式，06a 和 06b 只走一条，随后接 07。虚线表示返回。</text>
+  <g>
+    <rect x="38" y="118" width="28" height="7" rx="3" fill="#225f89"/>
+    <text x="77" y="128" font-size="19" font-weight="700">01–03 前台交办</text>
+  </g>
+  <g>
+    <rect x="436" y="118" width="28" height="7" rx="3" fill="#20735b"/>
+    <text x="475" y="128" font-size="19" font-weight="700">04–07 后台生成</text>
+  </g>
+  <g>
+    <rect x="835" y="118" width="28" height="7" rx="3" fill="#7b4398"/>
+    <text x="874" y="128" font-size="19" font-weight="700">08–10 结果回流</text>
+  </g>
+  <g>
+    <rect x="1231" y="118" width="28" height="7" rx="3" fill="#a74b19"/>
+    <text x="1270" y="128" font-size="19" font-weight="700">11–15 消息投递</text>
+  </g>
+
+  <!-- 浅色块表示职责域，同一域可参与多个阶段。 -->
+  <g>
+    <rect x="32" y="158" width="726" height="205" rx="16" fill="#fdf6eb" stroke="#e4d3b8" stroke-width="1.5"/>
+    <text x="54" y="197" font-size="23" fill="#85521d" font-weight="700">用户接入域</text>
+  </g>
+  <g>
+    <rect x="32" y="404" width="726" height="205" rx="16" fill="#f6f1fb" stroke="#d9caea" stroke-width="1.5"/>
+    <text x="54" y="443" font-size="23" fill="#6f468e" font-weight="700">消息投递域</text>
+  </g>
+  <g>
+    <rect x="786" y="158" width="376" height="451" rx="16" fill="#edf5fc" stroke="#bfd5e7" stroke-width="1.5"/>
+    <text x="808" y="197" font-size="23" fill="#255c89" font-weight="700">任务管理域</text>
+  </g>
+  <g>
+    <rect x="1190" y="158" width="378" height="698" rx="16" fill="#eaf7f2" stroke="#b3d9cc" stroke-width="1.5"/>
+    <text x="1212" y="197" font-size="23" fill="#126853" font-weight="700">文件生成域</text>
+  </g>
+  <g>
+    <rect x="32" y="650" width="1130" height="206" rx="16" fill="#f2f5f9" stroke="#cfdbe5" stroke-width="1.5"/>
+    <text x="54" y="689" font-size="23" fill="#415e78" font-weight="700">共用基础设施</text>
+  </g>
+
+  <!-- 服务、客户端和资源 -->
+  <g>
+    <rect x="96" y="232" width="224" height="88" rx="11" fill="#ffffff" stroke="#a7bac9" stroke-width="1.5"/>
+    <text x="208" y="272" font-size="22" font-weight="700" text-anchor="middle">用户工作台</text>
+    <text x="208" y="301" font-size="17" fill="#445c70" text-anchor="middle">Web 客户端</text>
+  </g>
+  <g>
+    <rect x="472" y="232" width="224" height="88" rx="11" fill="#ffffff" stroke="#a7bac9" stroke-width="1.5"/>
+    <text x="584" y="272" font-size="22" font-weight="700" text-anchor="middle">接入网关</text>
+    <text x="584" y="301" font-size="17" fill="#445c70" text-anchor="middle">example.web.api</text>
+  </g>
+  <g>
+    <rect x="862" y="232" width="224" height="88" rx="11" fill="#ffffff" stroke="#a7bac9" stroke-width="1.5"/>
+    <text x="974" y="272" font-size="22" font-weight="700" text-anchor="middle">导出任务服务</text>
+    <text x="974" y="301" font-size="17" fill="#445c70" text-anchor="middle">example.export.job</text>
+  </g>
+  <g>
+    <rect x="1268" y="232" width="224" height="88" rx="11" fill="#ffffff" stroke="#a7bac9" stroke-width="1.5"/>
+    <text x="1380" y="272" font-size="22" font-weight="700" text-anchor="middle">任务队列</text>
+    <text x="1380" y="301" font-size="17" fill="#445c70" text-anchor="middle">MQ · export.request</text>
+  </g>
+  <g>
+    <rect x="96" y="477" width="224" height="88" rx="11" fill="#ffffff" stroke="#a7bac9" stroke-width="1.5"/>
+    <text x="208" y="517" font-size="22" font-weight="700" text-anchor="middle">消息网关</text>
+    <text x="208" y="546" font-size="17" fill="#445c70" text-anchor="middle">example.im.gateway</text>
+  </g>
+  <g>
+    <rect x="472" y="477" width="224" height="88" rx="11" fill="#ffffff" stroke="#a7bac9" stroke-width="1.5"/>
+    <text x="584" y="517" font-size="22" font-weight="700" text-anchor="middle">通知服务</text>
+    <text x="584" y="546" font-size="17" fill="#445c70" text-anchor="middle">example.notify</text>
+  </g>
+  <g>
+    <rect x="862" y="477" width="224" height="88" rx="11" fill="#ffffff" stroke="#a7bac9" stroke-width="1.5"/>
+    <text x="974" y="517" font-size="22" font-weight="700" text-anchor="middle">结果队列</text>
+    <text x="974" y="546" font-size="17" fill="#445c70" text-anchor="middle">MQ · export.ready</text>
+  </g>
+  <g>
+    <rect x="1268" y="477" width="224" height="88" rx="11" fill="#ffffff" stroke="#a7bac9" stroke-width="1.5"/>
+    <text x="1380" y="517" font-size="22" font-weight="700" text-anchor="middle">导出执行器</text>
+    <text x="1380" y="546" font-size="17" fill="#445c70" text-anchor="middle">example.export.worker</text>
+  </g>
+  <g>
+    <rect x="96" y="726" width="224" height="88" rx="11" fill="#ffffff" stroke="#a7bac9" stroke-width="1.5"/>
+    <text x="208" y="766" font-size="22" font-weight="700" text-anchor="middle">会话目录</text>
+    <text x="208" y="795" font-size="17" fill="#445c70" text-anchor="middle">example.im.session</text>
+  </g>
+  <g>
+    <rect x="472" y="726" width="224" height="88" rx="11" fill="#ffffff" stroke="#a7bac9" stroke-width="1.5"/>
+    <text x="584" y="766" font-size="22" font-weight="700" text-anchor="middle">链接签发服务</text>
+    <text x="584" y="795" font-size="17" fill="#445c70" text-anchor="middle">example.file.sign</text>
+  </g>
+  <g>
+    <rect x="862" y="726" width="224" height="88" rx="11" fill="#ffffff" stroke="#a7bac9" stroke-width="1.5"/>
+    <text x="974" y="766" font-size="22" font-weight="700" text-anchor="middle">报表文件</text>
+    <text x="974" y="795" font-size="17" fill="#445c70" text-anchor="middle">对象存储 · reports</text>
+  </g>
+  <g>
+    <rect x="1268" y="726" width="224" height="88" rx="11" fill="#ffffff" stroke="#a7bac9" stroke-width="1.5"/>
+    <text x="1380" y="766" font-size="22" font-weight="700" text-anchor="middle">文件渲染服务</text>
+    <text x="1380" y="795" font-size="17" fill="#445c70" text-anchor="middle">example.file.render</text>
+  </g>
+
+  <!-- 01–03 前台交办 -->
+  <line x1="320" y1="276" x2="472" y2="276" stroke="#225f89" stroke-width="3" marker-end="url(#request)"/>
+  <g>
+    <rect x="340" y="243" width="35" height="25" rx="8" fill="#225f89"/>
+    <text x="357" y="262" font-size="16" fill="#ffffff" font-weight="700" text-anchor="middle">01</text>
+    <text x="383" y="262" font-size="17" fill="#225f89" font-weight="700">提交导出</text>
+  </g>
+  <line x1="696" y1="276" x2="862" y2="276" stroke="#225f89" stroke-width="3" marker-end="url(#request)"/>
+  <g>
+    <rect x="715" y="243" width="35" height="25" rx="8" fill="#225f89"/>
+    <text x="732" y="262" font-size="16" fill="#ffffff" font-weight="700" text-anchor="middle">02</text>
+    <text x="758" y="262" font-size="17" fill="#225f89" font-weight="700">CreateJob</text>
+  </g>
+  <line x1="1086" y1="276" x2="1268" y2="276" stroke="#225f89" stroke-width="3" marker-end="url(#request)"/>
+  <g>
+    <rect x="1119" y="243" width="35" height="25" rx="8" fill="#225f89"/>
+    <text x="1136" y="262" font-size="16" fill="#ffffff" font-weight="700" text-anchor="middle">03</text>
+    <text x="1162" y="262" font-size="17" fill="#225f89" font-weight="700">发布任务</text>
+  </g>
+
+  <!-- 04–07 后台生成，06a 和 06b 按文件大小二选一。 -->
+  <line x1="1380" y1="320" x2="1380" y2="477" stroke="#20735b" stroke-width="3" marker-end="url(#work)"/>
+  <g>
+    <rect x="1396" y="386" width="35" height="25" rx="8" fill="#20735b"/>
+    <text x="1413" y="405" font-size="16" fill="#ffffff" font-weight="700" text-anchor="middle">04</text>
+    <text x="1439" y="405" font-size="17" fill="#20735b" font-weight="700">异步消费</text>
+  </g>
+  <line x1="1338" y1="565" x2="1338" y2="726" stroke="#20735b" stroke-width="3" marker-end="url(#work)"/>
+  <g>
+    <rect x="1210" y="632" width="35" height="25" rx="8" fill="#20735b"/>
+    <text x="1227" y="651" font-size="16" fill="#ffffff" font-weight="700" text-anchor="middle">05</text>
+    <text x="1253" y="651" font-size="17" fill="#20735b" font-weight="700">生成报表</text>
+  </g>
+  <line x1="1268" y1="752" x2="1086" y2="752" stroke="#20735b" stroke-width="3" marker-end="url(#work)"/>
+  <g>
+    <rect x="1099" y="719" width="43" height="25" rx="8" fill="#20735b"/>
+    <text x="1120" y="738" font-size="16" fill="#ffffff" font-weight="700" text-anchor="middle">06a</text>
+    <text x="1150" y="738" font-size="17" fill="#20735b" font-weight="700">≤5 MB 直传</text>
+  </g>
+  <line x1="1268" y1="801" x2="1086" y2="801" stroke="#20735b" stroke-width="3" marker-end="url(#work)"/>
+  <g>
+    <rect x="1099" y="768" width="43" height="25" rx="8" fill="#20735b"/>
+    <text x="1120" y="787" font-size="16" fill="#ffffff" font-weight="700" text-anchor="middle">06b</text>
+    <text x="1150" y="787" font-size="17" fill="#20735b" font-weight="700">&gt;5 MB 分片</text>
+  </g>
+  <line x1="1410" y1="726" x2="1410" y2="565" stroke="#20735b" stroke-width="3" stroke-dasharray="9 6" marker-end="url(#work)"/>
+  <g>
+    <rect x="1422" y="632" width="35" height="25" rx="8" fill="#20735b"/>
+    <text x="1439" y="651" font-size="16" fill="#ffffff" font-weight="700" text-anchor="middle">07</text>
+    <text x="1465" y="651" font-size="17" fill="#20735b" font-weight="700">返回文件键</text>
+  </g>
+
+  <!-- 08–10 结果回流 -->
+  <polyline points="1268,521 1224,521 1224,387 1040,387 1040,320" fill="none" stroke="#7b4398" stroke-width="3" marker-end="url(#result)"/>
+  <g>
+    <rect x="1057" y="354" width="35" height="25" rx="8" fill="#7b4398"/>
+    <text x="1074" y="373" font-size="16" fill="#ffffff" font-weight="700" text-anchor="middle">08</text>
+    <text x="1100" y="373" font-size="17" fill="#7b4398" font-weight="700">CompleteJob</text>
+  </g>
+  <line x1="907" y1="320" x2="907" y2="477" stroke="#7b4398" stroke-width="3" marker-end="url(#result)"/>
+  <g>
+    <rect x="923" y="422" width="35" height="25" rx="8" fill="#7b4398"/>
+    <text x="940" y="441" font-size="16" fill="#ffffff" font-weight="700" text-anchor="middle">09</text>
+    <text x="966" y="441" font-size="17" fill="#7b4398" font-weight="700">发布结果</text>
+  </g>
+  <line x1="862" y1="521" x2="696" y2="521" stroke="#7b4398" stroke-width="3" marker-end="url(#result)"/>
+  <g>
+    <rect x="724" y="488" width="35" height="25" rx="8" fill="#7b4398"/>
+    <text x="741" y="507" font-size="16" fill="#ffffff" font-weight="700" text-anchor="middle">10</text>
+    <text x="767" y="507" font-size="17" fill="#7b4398" font-weight="700">异步消费</text>
+  </g>
+
+  <!-- 11–15 消息投递 -->
+  <line x1="584" y1="565" x2="584" y2="726" stroke="#a74b19" stroke-width="3" marker-end="url(#delivery)"/>
+  <g>
+    <rect x="600" y="618" width="35" height="25" rx="8" fill="#a74b19"/>
+    <text x="617" y="637" font-size="16" fill="#ffffff" font-weight="700" text-anchor="middle">11</text>
+    <text x="643" y="637" font-size="17" fill="#a74b19" font-weight="700">签发链接</text>
+  </g>
+  <line x1="696" y1="770" x2="862" y2="770" stroke="#a74b19" stroke-width="3" marker-end="url(#delivery)"/>
+  <g>
+    <rect x="722" y="737" width="35" height="25" rx="8" fill="#a74b19"/>
+    <text x="739" y="756" font-size="16" fill="#ffffff" font-weight="700" text-anchor="middle">12</text>
+    <text x="765" y="756" font-size="17" fill="#a74b19" font-weight="700">核对文件</text>
+  </g>
+  <line x1="472" y1="521" x2="320" y2="521" stroke="#a74b19" stroke-width="3" marker-end="url(#delivery)"/>
+  <g>
+    <rect x="340" y="488" width="35" height="25" rx="8" fill="#a74b19"/>
+    <text x="357" y="507" font-size="16" fill="#ffffff" font-weight="700" text-anchor="middle">13</text>
+    <text x="383" y="507" font-size="17" fill="#a74b19" font-weight="700">发送卡片</text>
+  </g>
+  <line x1="208" y1="565" x2="208" y2="726" stroke="#a74b19" stroke-width="3" marker-end="url(#delivery)"/>
+  <g>
+    <rect x="224" y="618" width="35" height="25" rx="8" fill="#a74b19"/>
+    <text x="241" y="637" font-size="16" fill="#ffffff" font-weight="700" text-anchor="middle">14</text>
+    <text x="267" y="637" font-size="17" fill="#a74b19" font-weight="700">查找会话</text>
+  </g>
+  <line x1="208" y1="477" x2="208" y2="320" stroke="#a74b19" stroke-width="3" marker-end="url(#delivery)"/>
+  <g>
+    <rect x="224" y="370" width="35" height="25" rx="8" fill="#a74b19"/>
+    <text x="241" y="389" font-size="16" fill="#ffffff" font-weight="700" text-anchor="middle">15</text>
+    <text x="267" y="389" font-size="17" fill="#a74b19" font-weight="700">推送链接</text>
   </g>
 </svg>
