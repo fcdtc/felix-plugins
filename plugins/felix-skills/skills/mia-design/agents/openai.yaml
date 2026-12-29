@@ -1,5 +1,5 @@
 interface:
   display_name: "MIA Agent 链路设计"
-  short_description: "讨论方案、交付本地设计稿、保留设计改写 SP 和 Skill，或同步 MIA 草稿"
+  short_description: "讨论方案、交付本地稿、改写文本、同步草稿或对比两个版本的 SP、Skill 和 Tool 入参"
 policy:
   allow_implicit_invocation: false

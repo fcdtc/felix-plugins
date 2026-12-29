@@ -1,6 +1,7 @@
-"""稀疏交付 Diff 回归；仅使用临时目录中的合成文件，不连接 MIA。"""
+"""稀疏交付与双版本 Diff 回归；仅使用临时目录中的合成文件，不连接 MIA。"""
 
 import importlib.util
+import json
 from html.parser import HTMLParser
 from pathlib import Path
 import subprocess
@@ -64,6 +65,68 @@ class DiffTests(unittest.TestCase):
             [sys.executable, "-I", "-B", str(SCRIPT), str(self.root), *options],
             text=True, capture_output=True,
         )
+
+    def test_versions_compare_full_trees_without_manifest(self):
+        for side, value in (("baseline", "旧"), ("updated", "新")):
+            for path in ("system-prompt.md", "skill-sp/1.md", "tool-sp/2.md", "skills/1/references/a.md"):
+                self.put(side, path, value)
+            self.put(side, "skills/1/SKILL.md", "不变")
+        self.put("baseline", "skills/1/old", b"")
+        self.put("updated", "skills/1/new", b"\x00")
+        (self.root / "replacement-manifest.md").unlink()
+        result = self.cli("--versions", "123", "v15", "v12", "--gap", "v12 <未知>")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        page = (self.root / "diff.html").read_text()
+        self.assertIn("左侧基准 v15 → 右侧目标 v12", page)
+        self.assertIn("未核实 · v12 &lt;未知&gt;", page)
+        self.assertIn("已修改 4 · 新增 1 · 删除 1 · 未改动 1", page)
+        self.assertIn("1 / 6", page)
+        self.assertIn("二进制", page)
+        self.assertIn("空文件", page)
+        self.assertNotIn('<section class="reasons"', page)
+        self.assertNotIn("skills/1/SKILL.md", page)
+
+    def test_versions_compare_nested_input_fields_and_required_members(self):
+        for side, kind, name in (("baseline", "string", "x"), ("updated", "integer", "y")):
+            schema = {"properties": {"a/b": {"items": {"properties": {
+                "id": {"type": kind, "description": "相同"},
+                name: {"default": "<script>"}
+            }, "required": [name]}}}, "additionalProperties": side == "updated"}
+            self.put(side, "tools/1.json", json.dumps({"inputSchema": schema, "outputSchema": "PRIVATE"}))
+        page, counts = renderer.render(self.root, ("123", "v1", "v2"))
+        self.assertEqual(counts["modified"], 1)
+        self.assertIn("共 6 处差异", page)
+        self.assertIn("/properties/a~1b/items/properties/id/type", page)
+        self.assertIn("/required/x", page)
+        self.assertIn("/required/y", page)
+        self.assertIn("/additionalProperties", page)
+        self.assertIn("&lt;script&gt;", page)
+        self.assertNotIn("PRIVATE", page)
+        self.assertNotIn("description", page)
+
+    def test_versions_ignore_object_order_required_order_and_tool_metadata(self):
+        self.put("baseline", "tools/1.json", '{"inputSchema":{"required":["a","b"],"properties":{}}}')
+        self.put("updated", "tools/1.json", '{"url":"secret","inputSchema":{"properties":{}, "required":["b","a"]}}')
+        page, counts = renderer.render(self.root, ("123", "v1", "v2"))
+        self.assertEqual(counts["unchanged"], 1)
+        self.assertIn("已核实范围内无差异", page)
+        self.assertNotIn("secret", page)
+        self.assertNotIn('<article', page)
+
+    def test_versions_added_and_removed_tools_and_invalid_schema(self):
+        self.put("baseline", "tools/1.json", '{"inputSchema":false}')
+        self.put("updated", "tools/2.json", '{"inputSchema":{}}')
+        page, counts = renderer.render(self.root, ("123", "v1", "v2"))
+        self.assertEqual(counts["no-baseline"], 1)
+        self.assertEqual(counts["baseline-only"], 1)
+        self.assertIn("false", page)
+        self.assertIn("{}", page)
+        for invalid in ("{", "{}", '{"inputSchema":null}'):
+            self.put("updated", "tools/2.json", invalid)
+            result = self.cli("--versions", "123", "v1", "v2")
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("tools/2.json", result.stderr)
+            self.assertFalse((self.root / "diff.html").exists())
 
     def test_modified_file_has_two_sides_and_inline_changes(self):
         self.put("baseline", "system-prompt.md", "先查询对象\n只处理任务一\n")

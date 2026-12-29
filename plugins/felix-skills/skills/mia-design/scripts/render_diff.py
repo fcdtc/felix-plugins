@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""从稀疏 baseline/ 和 updated/ 生成私有离线 Diff；仅用标准库。"""
+"""生成本地改稿或双版本离线 Diff，仅用标准库。"""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import argparse
 import difflib
 import hashlib
 import html
+import json
 from itertools import zip_longest
 from pathlib import Path, PurePosixPath
 import re
@@ -25,7 +26,7 @@ class DiffError(ValueError):
     pass
 
 
-def scan(root: Path) -> dict[str, Path]:
+def scan(root: Path, include_tools=False) -> dict[str, Path]:
     if root.is_symlink() or not root.is_dir():
         raise DiffError(f"比较目录不存在、不是目录或为符号链接：{root}")
     files: dict[str, Path] = {}
@@ -34,7 +35,7 @@ def scan(root: Path) -> dict[str, Path]:
         directory = pending.pop()
         for path in sorted(directory.iterdir()):
             relative = path.relative_to(root)
-            if relative.parts[0] == "tools":
+            if not include_tools and relative.parts[0] == "tools":
                 continue  # Tool 定义完全排除，不读取其正文。
             if path.is_symlink():
                 raise DiffError(f"比较目录中不接受符号链接：{relative.as_posix()}")
@@ -350,82 +351,184 @@ showHash();
 """
 
 
-def render(delivery: Path) -> tuple[str, dict[str, int]]:
-    before_files = scan(delivery / "baseline")
-    after_files = scan(delivery / "updated")
-    reasons = read_reasons(delivery)
+def schema_fields(content: bytes | None, path: str) -> dict[str, str]:
+    """按 JSON Pointer 展开输入契约，保留空容器、布尔 Schema 和字面值类型。"""
+    if content is None:
+        return {}
+    try:
+        schema = json.loads(content.decode("utf-8"))["inputSchema"]
+        if not isinstance(schema, (dict, bool)):
+            raise ValueError
+    except (ValueError, KeyError, TypeError) as exc:
+        raise DiffError(f"{path} 需要有效的 JSON 对象，inputSchema 必须是对象或布尔值") from exc
+
+    fields = {}
+
+    def token(name):
+        return name.replace("~", "~0").replace("/", "~1")
+
+    def visit(value, pointer, kind="schema"):
+        if isinstance(value, dict) and value and kind != "literal":
+            for key, item in value.items():
+                child = pointer + "/" + token(key)
+                if kind == "schema" and key == "required" and isinstance(item, list) and all(isinstance(x, str) for x in item):
+                    if not item:
+                        fields[child] = "[]"
+                    for name in item:
+                        fields[child + "/" + token(name)] = "必填"
+                    continue
+                if kind == "schema" and key in ("properties", "patternProperties", "$defs", "definitions", "dependentSchemas"):
+                    child_kind = "map"
+                elif kind == "schema" and key in ("default", "const", "enum", "examples"):
+                    child_kind = "literal"
+                else:
+                    child_kind = "schema"
+                visit(item, child, child_kind)
+        elif isinstance(value, list) and value and kind != "literal":
+            for index, item in enumerate(value):
+                visit(item, f"{pointer}/{index}", kind)
+        else:
+            fields[pointer] = json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+    visit(schema, "")
+    return fields
+
+
+def schema_table(left: dict[str, str], right: dict[str, str]) -> str:
+    rows = []
+    for key in sorted(left.keys() | right.keys()):
+        if left.get(key) == right.get(key):
+            continue
+        status = "新增" if key not in left else "删除" if key not in right else "修改"
+        rows.append(
+            f'<tr><td class="code">{escape(key or "（根）")}</td><td>{status}</td>'
+            f'<td class="code before">{escape(left.get(key, "—"))}</td>'
+            f'<td class="code after">{escape(right.get(key, "—"))}</td></tr>'
+        )
+    return (
+        f'<p class="notice">输入 Schema 共 {len(rows)} 处差异，— 表示该侧不存在。</p>'
+        '<div class="table-scroll"><table class="diff-table"><thead><tr>'
+        '<th>字段路径</th><th style="width:5em">变化</th><th>基准版本</th><th>目标版本</th>'
+        '</tr></thead><tbody>' + "".join(rows) + '</tbody></table></div>'
+    )
+
+
+def render(delivery: Path, versions=None, gaps=()) -> tuple[str, dict[str, int]]:
+    comparing = versions is not None
+    before_files = scan(delivery / "baseline", comparing)
+    after_files = scan(delivery / "updated", comparing)
+    reasons = {} if comparing else read_reasons(delivery)
     paths = sorted(before_files.keys() | after_files.keys())
     if len(paths) > MAX_FILES:
         raise DiffError(f"比较文件超过 {MAX_FILES} 个，请缩小本轮范围")
     counts = {"modified": 0, "no-baseline": 0, "baseline-only": 0, "unchanged": 0}
     labels = {"modified": "已修改", "no-baseline": "无基线", "baseline-only": "仅基线存在", "unchanged": "未改动"}
+    if comparing:
+        labels.update({"no-baseline": "新增", "baseline-only": "删除"})
     sections: list[str] = []
     options: list[str] = []
     total_bytes = 0
-    for number, path in enumerate(paths, 1):
+    for path in paths:
         before = read_bytes(before_files.get(path))
         after = read_bytes(after_files.get(path))
         total_bytes += len(before or b"") + len(after or b"")
         if total_bytes > MAX_TOTAL_BYTES:
             raise DiffError("比较输入超过 8 MiB，请缩小本轮范围")
-        status = "no-baseline" if before is None else "baseline-only" if after is None else "unchanged" if before == after else "modified"
+        tool = comparing and path.startswith("tools/")
+        if tool:
+            old_fields = schema_fields(before, path)
+            new_fields = schema_fields(after, path)
+            equal = old_fields == new_fields
+        else:
+            equal = before == after
+        status = "no-baseline" if before is None else "baseline-only" if after is None else "unchanged" if equal else "modified"
         counts[status] += 1
-        left, right = text_lines(before), text_lines(after)
+        if comparing and equal:
+            continue
+        number = len(sections) + 1
         safe_path = escape(path)
         attrs = f'data-path="{safe_path}" data-status="{status}"'
         anchor = f"file-{number}"
         options.append(f'<option value="{number - 1}">{number}. {safe_path} · {labels[status]}</option>')
-        if status == "unchanged":
+        left, right = (None, None) if tool else (text_lines(before), text_lines(after))
+        if tool:
+            content = schema_table(old_fields, new_fields)
+        elif comparing and (before, after) in ((None, b""), (b"", None)):
+            content = '<p class="notice">空文件</p>'
+        elif status == "unchanged":
             content = '<p class="notice">两边内容完全相同，无需作为改动文件交付。</p>'
         elif left is None or right is None:
             content = '<p class="notice">二进制或非 UTF-8 文件；只展示大小与哈希差异，不渲染正文。</p>'
         else:
             content = render_table(left, right)
         note = ""
-        if status == "no-baseline":
+        if not comparing and status == "no-baseline":
             note = '<p class="notice">未提供旧正文；是否新增或基线读取缺失，请以清单的逐文件说明为准。</p>'
-        elif status == "baseline-only":
+        elif not comparing and status == "baseline-only":
             note = '<p class="notice">未提供修改后文件；是否删除，请以清单明确的应用动作为准。</p>'
         hidden = " hidden" if number > 1 else ""
-        explanation = render_reasons(path, status, reasons)
+        explanation = ""
+        if not comparing:
+            explanation = (
+                f'<section class="reasons" aria-labelledby="reason-{number}">'
+                f'<h3 id="reason-{number}">本文件修改说明</h3>'
+                + render_reasons(path, status, reasons) + '</section>'
+            )
+        meta = "" if tool else (
+            f'<div class="file-meta"><span>修改前：{describe(before)}</span><span>修改后：{describe(after)}</span></div>'
+        )
         sections.append(
             f'<article class="file-page" id="{anchor}" {attrs}{hidden}>'
             '<section class="file">'
             f'<div class="file-heading"><h2 class="file-name">{safe_path}</h2><span class="status">{labels[status]}</span></div>'
-            f'<div class="file-meta"><span>修改前：{describe(before)}</span><span>修改后：{describe(after)}</span></div>'
-            + note + content + '</section>'
-            f'<section class="reasons" aria-labelledby="reason-{number}">'
-            f'<h3 id="reason-{number}">本文件修改说明</h3>' + explanation + '</section></article>'
+            + meta + note + content + '</section>' + explanation + '</article>'
         )
     summary = " · ".join(f"{labels[key]} {value}" for key, value in counts.items())
-    empty = '<p class="notice">没有可比较的文件；可能本轮仅修改了 Tool。Tool 定义不参与此页面比较。</p>' if not paths else ""
+    if comparing:
+        agent, base, target = map(escape, versions)
+        title = "MIA 版本对比"
+        header = (
+            f'<header><h1>{title} · {agent}</h1>'
+            f'<p>左侧基准 {base} → 右侧目标 {target}</p><p>{summary}</p>'
+            '<p class="muted">只展示有差异的文件。Tool 仅比较输入 Schema，支持左右方向键翻页。</p>'
+            + "".join(f'<p class="notice">未核实 · {escape(gap)}</p>' for gap in gaps)
+            + '</header>'
+        )
+        message = "已核实范围内无差异。" if paths else "没有可比较的文件。"
+        empty = "" if sections else f'<p class="notice">{message}</p>'
+    else:
+        title = "MIA 设计差异"
+        header = (
+            '<header><h1>MIA 设计差异</h1>'
+            '<p class="muted">每页一个文件：左侧修改前，右侧修改后；下方是该文件的修改说明。− / + 标记增删，支持左右方向键翻页。</p>'
+            f'<p>{summary}</p>'
+            '<p class="notice">稀疏交付仅包含改动文件。Tool 定义已排除，Tool SP 仍参与比较。'
+            '修改说明读取自 replacement-manifest.md，随本页一起离线保存。</p></header>'
+        )
+        empty = '<p class="notice">没有可比较的文件；可能本轮仅修改了 Tool。Tool 定义不参与此页面比较。</p>' if not paths else ""
     timestamp = datetime.now().astimezone().isoformat(timespec="seconds")
-    disabled_next = " disabled" if len(paths) < 2 else ""
+    disabled_next = " disabled" if len(sections) < 2 else ""
     navigation = (
         '<nav class="pager" id="pager" aria-label="文件翻页">'
         '<button type="button" id="previous-file" data-step="-1" disabled>← 上一个文件</button>'
-        f'<span class="page-counter" id="page-counter" aria-live="polite">1 / {len(paths)}</span>'
+        f'<span class="page-counter" id="page-counter" aria-live="polite">1 / {len(sections)}</span>'
         f'<button type="button" id="next-file" data-step="1"{disabled_next}>下一个文件 →</button>'
         '<label for="file-picker">选择文件</label><select id="file-picker">' + "".join(options) + '</select></nav>'
-    ) if paths else ""
+    ) if sections else ""
     bottom_navigation = (
         '<nav class="bottom-pager" aria-label="页底翻页">'
         '<button type="button" id="previous-file-bottom" data-step="-1" disabled>← 上一个文件</button>'
         f'<button type="button" id="next-file-bottom" data-step="1"{disabled_next}>下一个文件 →</button></nav>'
-    ) if paths else ""
+    ) if sections else ""
     page = (
         '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'
         '<meta name="claude:viewport-fit-sides" content="cover">'
         '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'">'
-        '<title>MIA 设计差异</title><style>' + STYLE + '</style></head><body><main>'
-        '<header><h1>MIA 设计差异</h1>'
-        '<p class="muted">每页一个文件：左侧修改前，右侧修改后；下方是该文件的修改说明。− / + 标记增删，支持左右方向键翻页。</p>'
-        f'<p>{summary}</p>'
-        '<p class="notice">稀疏交付仅包含改动文件。Tool 定义已排除，Tool SP 仍参与比较。'
-        '修改说明读取自 replacement-manifest.md，随本页一起离线保存。</p></header>'
+        f'<title>{title}</title><style>' + STYLE + '</style></head><body><main>'
+        + header
         + navigation + '<section class="files">' + empty + "".join(sections) + '</section>' + bottom_navigation
-        + f'<footer>生成时间：{timestamp}。页面为离线快照，源文件或清单修改后须重新生成；未执行 MIA 写入或模型运行。</footer>'
+        + f'<footer>生成时间：{timestamp}。页面为离线快照，源文件修改后须重新生成；未执行 MIA 写入或模型运行。</footer>'
         '</main><script>' + SCRIPT + '</script></body></html>'
     )
     if len(page.encode("utf-8")) > MAX_PAGE_BYTES:
@@ -434,10 +537,16 @@ def render(delivery: Path) -> tuple[str, dict[str, int]]:
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="比较本轮 baseline/ 与 updated/，生成离线 diff.html（排除 Tool）")
+    parser = argparse.ArgumentParser(description="比较本轮 baseline/ 与 updated/，生成离线 diff.html")
     parser.add_argument("delivery", type=Path, help="本轮 .design/ 交付目录")
     parser.add_argument("--overwrite", action="store_true", help="确认更新已有 diff.html；先检查目标页面")
+    parser.add_argument("--versions", nargs=3, metavar=("AGENT", "BASE", "TARGET"), help="双版本对比，包含 Tool 输入 Schema")
+    parser.add_argument("--gap", action="append", default=[], help="双版本中未核实的资源与原因，可重复")
     args = parser.parse_args(argv)
+    if args.gap and not args.versions:
+        parser.error("--gap 仅用于 --versions")
+    if args.versions and (not all(x.strip() for x in args.versions) or args.versions[1] == args.versions[2]):
+        parser.error("请提供 Agent 和两个不同版本")
     try:
         delivery = args.delivery.expanduser()
         if delivery.is_symlink() or not delivery.is_dir():
@@ -448,11 +557,12 @@ def main(argv=None) -> int:
             raise DiffError("diff.html 不是普通文件，拒绝写入")
         if output.exists() and not args.overwrite:
             raise DiffError("diff.html 已存在；先检查目标页面，确认更新后使用 --overwrite")
-        page, counts = render(delivery)
+        page, counts = render(delivery, args.versions, args.gap)
         with output.open("w" if args.overwrite else "x", encoding="utf-8") as stream:
             stream.write(page)
         print(f"已生成：{output}")
-        print(f"比较 {sum(counts.values())} 个文件；Tool 定义未参与；未修改源文件")
+        scope = "Tool 仅比较输入 Schema" if args.versions else "Tool 定义未参与"
+        print(f"比较 {sum(counts.values())} 个文件，{scope}，未修改源文件")
     except (DiffError, OSError) as exc:
         print(f"生成失败：{exc}", file=sys.stderr)
         return 2

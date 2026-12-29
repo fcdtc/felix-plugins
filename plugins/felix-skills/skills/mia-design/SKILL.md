@@ -1,7 +1,7 @@
 ---
 name: mia-design
-description: 创建与优化 MIA Agent 链路，选择对话澄清方案、本地设计稿、保留设计的文本改稿，或直接同步 MIA 草稿。
-argument-hint: "[--delivery chat|local|sync|unslop] <Agent ID 或链接／新建需求> <设计或优化目标>"
+description: 设计与优化 MIA Agent，支持讨论、本地交付、文本改写、草稿同步和同一 Agent 的双版本对比。
+argument-hint: "[--delivery chat|local|sync|unslop|diff] <Agent ID 或链接／新建需求> <设计目标或两个版本>"
 disable-model-invocation: true
 ---
 
@@ -14,7 +14,8 @@ disable-model-invocation: true
 **交付模式（Delivery Mode）**是本 skill 的参数，控制对话、本地产物和平台写入边界；不是 `pony-mia` CLI 参数。
 
 ```text
-/mia-design [--delivery chat|local|sync|unslop] <Agent ID 或链接／新建需求> <设计或优化目标>
+/mia-design [--delivery chat|local|sync|unslop|diff] <Agent ID 或链接／新建需求> <设计目标或两个版本>
+/mia-design --delivery diff <Agent ID 或链接> <基准版本> <目标版本>
 ```
 
 | 参数 | 模式 | 交付与平台边界 |
@@ -22,15 +23,18 @@ disable-model-invocation: true
 | `--delivery chat` | 对话讨论 | 在对话中澄清需求、比较取舍并确认方案；按需只读核对现状，不创建或修改本地文件，不同步 MIA。 |
 | `--delivery local` | 本地交付 | 生成项目 `.design/` 下的改动文件、逐文件修改说明和离线 Diff，由用户自行同步；平台仅用于只读获取基线和核对现状。 |
 | `--delivery unslop` | 本地文本改写 | 只读核对既有 motif，交付 SP 和 Skill 的改稿与 Diff。 |
+| `--delivery diff` | 版本对比 | 只读比较同一 Agent 两个版本的 SP、Skill 全文件和 Tool 输入 Schema，生成本地离线报告。 |
 | `--delivery sync` | 平台同步 | 使用 miacli 直接保存本轮目标范围内的 MIA 草稿、更新 Agent 挂载并回读核对；运行与发布另行授权。 |
 
 开始时解析模式：
 
-- 接受显式参数，或本轮用户明确的自然语言选择：“先聊方案”“只讨论，不改文件”“先把需求讨论清楚”等价于 `chat`；“只出本地文档”“本地交付”“我自己同步”等价于 `local`；“直接改 MIA”“同步到 MIA 草稿”等价于 `sync`。“保留设计，只在本地整理 SP 和 Skill”对应 `unslop`。参数与本轮选择冲突、参数缺值、值无效或同时指定多种当前模式时，先请用户澄清；`chat` 同时要求本地写入、平台写入、运行或发布，或 `local`／`unslop` 同时要求平台写入、运行或发布，也先澄清。“先 chat，确认后再选 local／sync”是先讨论后交付的意向，当前按 `chat` 处理，不是多模式冲突或提前授权。
-- **无默认值**。既无参数也无明确选择时，必须询问：“本轮采用哪种交付模式：`chat`（只在对话中讨论方案，不改本地或 MIA）、`local`（本地改动文件、修改说明与 Diff，你自行同步）、`unslop`（保留设计，只出本地文本改稿）还是 `sync`（直接修改 MIA 草稿，不含运行和发布）？”优先使用宿主的交互询问工具，否则以文字列出四项并等待。Agent ID、MIA 链接或“优化 Agent”本身不代表模式选择；历史授权不自动沿用。
+- 接受显式参数或本轮明确意图。“先聊方案”选 `chat`，“我自己同步，给本地稿”选 `local`，“保留设计，整理 SP 和 Skill”选 `unslop`，“对比这个 Agent 的两个版本”选 `diff`，“直接改 MIA 草稿”选 `sync`。模式无默认值。既无参数也无明确选择时，列出表中五种模式和边界，优先用宿主交互工具询问并等待选择。历史授权不自动沿用。
+- 参数缺值、无效、与意图冲突，同时指定多个当前模式，或要求超出表中边界的写入、运行或发布时，先澄清。`sync` 的运行与发布可另行授权。“先 chat，确认后再选 local／sync”当前只按 `chat` 处理。
 - 等待模式选择期间可继续只读调查已有材料；模式明确后按该分支完成，不自动改模式或附带另一种交付。`sync` 缺少 miacli 或写权限时明确阻塞，继续可独立完成的设计准备，改为 `chat` 或 `local` 需用户选择。
 - `chat` 后续切换规则见第 5 步的 `chat` 分支；讨论中提到 `local`／`sync` 或认可方案本身不算更新授权。
 - 用户选择 `sync` 即授权本轮目标范围内的草稿保存与挂载更新，不逐次重复确认；目标身份、空间及资源范围仍须核对，新增范围或修改未获授权的共享资源需另行确认。模式选择不替代业务边界决策，也不包含运行、发布或部署授权。
+
+选定 `diff` 后，直接按 [双版本对比](references/version-diff.md) 取证、生成报告并结束本轮，跳过后续设计与同步步骤。
 
 选定 `unslop` 后，按第 2 步对既有 Agent 的要求获取完整基线，核对第 3 步的信息归属，采用第 4 步的写法，再进入第 5 步的 `unslop` 分支。
 
